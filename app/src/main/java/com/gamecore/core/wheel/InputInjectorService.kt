@@ -48,6 +48,19 @@ class InputInjectorService : IInputInjector.Stub() {
     private var lastY = 0f
     private var lastDownTime = 0L
 
+    /**
+     * True while the open stream is a multi-pointer [injectFrame] stream.
+     *
+     * The wheel's single-pointer calls and Actions' frames share one stream slot on purpose: the input
+     * dispatcher has no notion of two independent gestures, so two DOWNs from two callers would be one
+     * malformed stream. Whichever caller starts first owns the slot; the other's start cancels it.
+     */
+    private var frameMode = false
+    private val frameIds = ArrayList<Int>(MAX_FRAME_POINTERS)
+    private val frameXs = ArrayList<Float>(MAX_FRAME_POINTERS)
+    private val frameYs = ArrayList<Float>(MAX_FRAME_POINTERS)
+    private var frameDownTime = 0L
+
     private var accepted = 0L
     private var rejected = 0L
     private var lastError: String? = null
@@ -71,6 +84,7 @@ class InputInjectorService : IInputInjector.Stub() {
             val sent = injectLocked(MotionEvent.ACTION_DOWN, pointerId, x, y, safeDown, safeTime)
             if (sent) {
                 active = true
+                frameMode = false
                 activePointerId = pointerId
                 lastX = x
                 lastY = y
@@ -79,9 +93,199 @@ class InputInjectorService : IInputInjector.Stub() {
             sent
         }
 
+    /**
+     * Sends one complete multi-pointer frame.
+     *
+     * Validation is deliberately strict and local. The planner is the only caller, so a rejected frame
+     * means the planner and the service disagree about what is down; injecting it anyway could leave a
+     * finger pressed in the game after playback stops. Every rejection names the reason in [diagnostics].
+     */
+    override fun injectFrame(
+        pointerIds: IntArray?,
+        xs: FloatArray?,
+        ys: FloatArray?,
+        action: Int,
+        changedIndex: Int,
+        downTime: Long,
+        eventTime: Long,
+    ): Boolean = synchronized(lock) {
+        if (pointerIds == null || xs == null || ys == null) {
+            return@synchronized reject("injectFrame received a null array.")
+        }
+        val count = pointerIds.size
+        if (count != xs.size || count != ys.size) {
+            return@synchronized reject("injectFrame arrays differ in length.")
+        }
+        if (count < 1 || count > MAX_FRAME_POINTERS) {
+            return@synchronized reject("injectFrame pointer count $count is outside 1..$MAX_FRAME_POINTERS.")
+        }
+        val seen = HashSet<Int>(count)
+        for (index in 0 until count) {
+            val id = pointerIds[index]
+            if (id !in WheelTouchProcessor.POINTER_ID_RANGE) {
+                return@synchronized reject("Pointer id $id is outside Android's 0..31 range.")
+            }
+            if (!seen.add(id)) {
+                return@synchronized reject("Pointer id $id appears twice in one frame.")
+            }
+            if (!xs[index].isFinite() || !ys[index].isFinite()) {
+                return@synchronized reject("injectFrame received a non-finite coordinate.")
+            }
+        }
+
+        val safeTime = eventTime.coerceAtLeast(0L)
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                if (count != 1) {
+                    return@synchronized reject("ACTION_DOWN must carry exactly one pointer, not $count.")
+                }
+                if (active) cancelLocked(lastDownTime, safeTime)
+                val safeDown = if (downTime > 0L) downTime else safeTime
+                val sent = injectFrameLocked(
+                    pointerIds, xs, ys, MotionEvent.ACTION_DOWN, 0, safeDown,
+                    safeTime.coerceAtLeast(safeDown),
+                )
+                if (sent) {
+                    frameDownTime = safeDown
+                    frameIds.clear()
+                    frameIds += pointerIds[0]
+                    frameXs.clear()
+                    frameXs += xs[0]
+                    frameYs.clear()
+                    frameYs += ys[0]
+                    active = true
+                    frameMode = true
+                    lastDownTime = safeDown
+                }
+                return@synchronized sent
+            }
+
+            MotionEvent.ACTION_MOVE,
+            MotionEvent.ACTION_CANCEL,
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP,
+            -> Unit
+
+            else -> return@synchronized reject("Unsupported MotionEvent action $action for injectFrame.")
+        }
+
+        if (!active || !frameMode) {
+            return@synchronized reject("injectFrame ${actionName(action)} arrived with no frame stream open.")
+        }
+        val expected = when (action) {
+            MotionEvent.ACTION_POINTER_DOWN -> frameIds.size + 1
+            MotionEvent.ACTION_UP -> 1
+            else -> frameIds.size
+        }
+        if (count != expected) {
+            return@synchronized reject(
+                "injectFrame ${actionName(action)} carried $count pointers; the open stream expects $expected.",
+            )
+        }
+        if (action == MotionEvent.ACTION_UP && frameIds.size != 1) {
+            return@synchronized reject(
+                "injectFrame ACTION_UP arrived with ${frameIds.size} pointers still down; " +
+                    "use POINTER_UP until one remains.",
+            )
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            if (changedIndex !in 0 until count) {
+                return@synchronized reject(
+                    "injectFrame ${actionName(action)} changedIndex $changedIndex is outside 0 until $count.",
+                )
+            }
+        }
+        // The pointer set has to evolve the way Android's own streams do: MOVE, CANCEL and POINTER_UP
+        // repeat the held order exactly; POINTER_DOWN keeps the held order and inserts one new id. A
+        // caller that reorders or renames a held pointer would make the game see a different finger
+        // move, so it is refused instead of trusted.
+        val consistent = when (action) {
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP ->
+                frameIds.size == count && frameIds.indices.all { frameIds[it] == pointerIds[it] }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                var held = 0
+                var ok = true
+                for (index in 0 until count) {
+                    if (index == changedIndex) continue
+                    if (held >= frameIds.size || frameIds[held] != pointerIds[index]) {
+                        ok = false
+                        break
+                    }
+                    held++
+                }
+                ok && held == frameIds.size && pointerIds[changedIndex] !in frameIds
+            }
+
+            MotionEvent.ACTION_UP -> frameIds.size == 1 && frameIds[0] == pointerIds[0]
+            else -> true
+        }
+        if (!consistent) {
+            return@synchronized reject(
+                "injectFrame ${actionName(action)} does not match the pointers the stream is holding.",
+            )
+        }
+
+        val encoded = if (
+            action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP
+        ) {
+            action or (changedIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        } else {
+            action
+        }
+        val sent = injectFrameLocked(
+            pointerIds, xs, ys, encoded, changedIndex, frameDownTime,
+            safeTime.coerceAtLeast(frameDownTime),
+        )
+        if (!sent) return@synchronized false
+
+        when (action) {
+            MotionEvent.ACTION_MOVE -> {
+                frameXs.clear()
+                frameXs += xs.toList()
+                frameYs.clear()
+                frameYs += ys.toList()
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                frameIds.clear()
+                frameIds += pointerIds.toList()
+                frameXs.clear()
+                frameXs += xs.toList()
+                frameYs.clear()
+                frameYs += ys.toList()
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                frameIds.clear()
+                for (index in pointerIds.indices) {
+                    if (index != changedIndex) frameIds += pointerIds[index]
+                }
+                frameXs.clear()
+                for (index in xs.indices) {
+                    if (index != changedIndex) frameXs += xs[index]
+                }
+                frameYs.clear()
+                for (index in ys.indices) {
+                    if (index != changedIndex) frameYs += ys[index]
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                frameIds.clear()
+                frameXs.clear()
+                frameYs.clear()
+                active = false
+                frameMode = false
+            }
+        }
+        true
+    }
+
     override fun move(pointerId: Int, x: Float, y: Float, downTime: Long, eventTime: Long): Boolean =
         synchronized(lock) {
-            if (!active || pointerId != activePointerId) return@synchronized false
+            if (!active || frameMode || pointerId != activePointerId) return@synchronized false
             val safeDown = if (downTime > 0L) downTime else lastDownTime
             val sent = injectLocked(
                 MotionEvent.ACTION_MOVE,
@@ -100,7 +304,7 @@ class InputInjectorService : IInputInjector.Stub() {
 
     override fun up(pointerId: Int, x: Float, y: Float, downTime: Long, eventTime: Long): Boolean =
         synchronized(lock) {
-            if (!active || pointerId != activePointerId) return@synchronized false
+            if (!active || frameMode || pointerId != activePointerId) return@synchronized false
             val safeDown = if (downTime > 0L) downTime else lastDownTime
             val sent = injectLocked(
                 MotionEvent.ACTION_UP,
@@ -130,7 +334,11 @@ class InputInjectorService : IInputInjector.Stub() {
                 cancelLocked(lastDownTime, SystemClock.uptimeMillis())
             }
             active = false
+            frameMode = false
             activePointerId = -1
+            frameIds.clear()
+            frameXs.clear()
+            frameYs.clear()
         }
     }
 
@@ -161,6 +369,13 @@ class InputInjectorService : IInputInjector.Stub() {
             append("; accepted=").append(accepted)
             append("; rejected=").append(rejected)
             append("; active=").append(active)
+            append("; mode=").append(
+                when {
+                    !active -> "idle"
+                    frameMode -> "frame(${frameIds.size})"
+                    else -> "single"
+                },
+            )
             append("; targetUid=").append(if (targetUid == NO_TARGET) "none" else targetUid.toString())
             append("; targeted=").append(
                 when {
@@ -198,18 +413,44 @@ class InputInjectorService : IInputInjector.Stub() {
     }
 
     private fun cancelLocked(downTime: Long, eventTime: Long): Boolean {
-        val pointer = activePointerId.takeIf { it >= 0 } ?: return false
+        if (!active) return false
         val safeDown = if (downTime > 0L) downTime else lastDownTime
-        val sent = injectLocked(
-            MotionEvent.ACTION_CANCEL,
-            pointer,
-            lastX,
-            lastY,
-            safeDown,
-            eventTime.coerceAtLeast(safeDown),
-        )
+        val safeTime = eventTime.coerceAtLeast(safeDown)
+        val sent = if (frameMode) {
+            if (frameIds.isEmpty()) {
+                false
+            } else {
+                injectFrameLocked(
+                    frameIds.toIntArray(),
+                    frameXs.toFloatArray(),
+                    frameYs.toFloatArray(),
+                    MotionEvent.ACTION_CANCEL,
+                    0,
+                    safeDown,
+                    safeTime,
+                )
+            }
+        } else {
+            val pointer = activePointerId
+            if (pointer < 0) {
+                false
+            } else {
+                injectLocked(
+                    MotionEvent.ACTION_CANCEL,
+                    pointer,
+                    lastX,
+                    lastY,
+                    safeDown,
+                    safeTime,
+                )
+            }
+        }
         active = false
+        frameMode = false
         activePointerId = -1
+        frameIds.clear()
+        frameXs.clear()
+        frameYs.clear()
         return sent
     }
 
@@ -222,7 +463,7 @@ class InputInjectorService : IInputInjector.Stub() {
         eventTime: Long,
     ): Boolean {
         if (resolved == null) resolveLocked()
-        val injector = resolved ?: run {
+        if (resolved == null) {
             rejected++
             return false
         }
@@ -240,6 +481,36 @@ class InputInjectorService : IInputInjector.Stub() {
             rejected++
             return false
         }
+        return injectEventLocked(event, action)
+    }
+
+    private fun injectFrameLocked(
+        pointerIds: IntArray,
+        xs: FloatArray,
+        ys: FloatArray,
+        action: Int,
+        changedIndex: Int,
+        downTime: Long,
+        eventTime: Long,
+    ): Boolean {
+        if (resolved == null) resolveLocked()
+        if (resolved == null) {
+            rejected++
+            return false
+        }
+        val event = try {
+            buildFrameEvent(pointerIds, xs, ys, action, changedIndex, downTime, eventTime)
+        } catch (error: Throwable) {
+            lastError = "Multi-pointer MotionEvent construction failed: ${error.javaClass.simpleName}"
+            rejected++
+            return false
+        }
+        return injectEventLocked(event, action)
+    }
+
+    private fun injectEventLocked(event: MotionEvent, action: Int): Boolean {
+        val injector = resolved ?: return false
+        val masked = action and MotionEvent.ACTION_MASK
         val targetedNow = if (targetUid == NO_TARGET) null else resolveTargetedLocked()
         return try {
             val result = if (targetedNow != null) {
@@ -252,9 +523,9 @@ class InputInjectorService : IInputInjector.Stub() {
             } else {
                 rejected++
                 lastError = if (targetedNow != null) {
-                    "Targeted dispatcher refused the ${actionName(action)} event for uid $targetUid."
+                    "Targeted dispatcher refused the ${actionName(masked)} event for uid $targetUid."
                 } else {
-                    "InputDispatcher refused the ${actionName(action)} event."
+                    "InputDispatcher refused the ${actionName(masked)} event."
                 }
             }
             result
@@ -312,6 +583,68 @@ class InputInjectorService : IInputInjector.Stub() {
             InputDevice.SOURCE_TOUCHSCREEN,
             0,
         )
+    }
+
+    /**
+     * Builds one frame from the caller's parallel arrays.
+     *
+     * The pointers keep the order the caller gave them; that order is the pointer index the encoded
+     * pointer action refers to, and the caller's [changedIndex] is already in that same order. Pressure
+     * is zeroed for the finger that is leaving in an UP or POINTER_UP frame, which is what a real panel
+     * reports and what some games read to distinguish a lift from a move.
+     */
+    private fun buildFrameEvent(
+        pointerIds: IntArray,
+        xs: FloatArray,
+        ys: FloatArray,
+        action: Int,
+        changedIndex: Int,
+        downTime: Long,
+        eventTime: Long,
+    ): MotionEvent {
+        val count = pointerIds.size
+        val properties = Array(count) { index ->
+            MotionEvent.PointerProperties().apply {
+                id = pointerIds[index]
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        }
+        val masked = action and MotionEvent.ACTION_MASK
+        val leaving = when (masked) {
+            MotionEvent.ACTION_POINTER_UP -> changedIndex
+            MotionEvent.ACTION_UP -> 0
+            else -> -1
+        }
+        val coordinates = Array(count) { index ->
+            MotionEvent.PointerCoords().apply {
+                x = xs[index]
+                y = ys[index]
+                pressure = if (index == leaving) 0f else 1f
+                size = 1f
+            }
+        }
+        return MotionEvent.obtain(
+            downTime,
+            eventTime.coerceAtLeast(downTime),
+            action,
+            count,
+            properties,
+            coordinates,
+            0,
+            0,
+            1f,
+            1f,
+            WheelTouchProcessor.INJECTED_DEVICE_ID,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0,
+        )
+    }
+
+    private fun reject(reason: String): Boolean {
+        lastError = reason
+        rejected++
+        return false
     }
 
     /**
@@ -522,6 +855,15 @@ class InputInjectorService : IInputInjector.Stub() {
     private companion object {
         /** `InputManager.INJECT_INPUT_EVENT_MODE_ASYNC`. */
         const val ASYNC_MODE = 0
+
+        /**
+         * The most pointers one frame may carry.
+         *
+         * Ten is Android's documented ceiling for simultaneous touch points on a touchscreen and the
+         * same ceiling Actions' ten trigger slots use. The binder contract refuses more rather than
+         * letting `MotionEvent` throw on a device with a lower limit.
+         */
+        const val MAX_FRAME_POINTERS = 10
 
         /** The dispatcher's "no target uid" value, also `UserHandle.USER_ALL`. */
         const val NO_TARGET = -1

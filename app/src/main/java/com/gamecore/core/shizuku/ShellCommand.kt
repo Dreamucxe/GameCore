@@ -124,6 +124,40 @@ sealed class ShellCommand(
     data object Probe : ShellCommand(listOf("id"), "Verify shell access", Effect.READ_ONLY)
 
     /**
+     * Enumerates the kernel input devices and their absolute-axis ranges.
+     *
+     * The report is how Actions finds the touchscreen and learns the raw range it has to normalise.
+     * Read-only, and the only input-device command that returns text rather than a stream.
+     */
+    data object InputDevices : ShellCommand(
+        listOf("getevent", "-p"),
+        "List input devices and axis ranges",
+        Effect.READ_ONLY,
+    )
+
+    /**
+     * Opens one touchscreen event node as a binary stream.
+     *
+     * `cat` rather than `getevent`: the kernel record carries its own timestamp and `cat` does not put
+     * a four-kilobyte stdio buffer between the finger and the parser. The path is constrained to the
+     * event-node grammar and to a node the caller discovered, so this cannot become a general file
+     * reader. The process is long-lived; the caller owns it and must destroy it when recording stops.
+     */
+    data class ReadInputDevice(val path: String) : ShellCommand(
+        listOf("cat", path),
+        "Read raw touchscreen events",
+        Effect.READ_ONLY,
+    ) {
+        init {
+            require(EVENT_NODE.matches(path)) { "Not an input event node: $path" }
+        }
+
+        companion object {
+            private val EVENT_NODE = Regex("^/dev/input/event[0-9]{1,3}$")
+        }
+    }
+
+    /**
      * The recent system crash buffer, read-only and bounded.
      *
      * GameCore cannot see another app's crash without shell authority; this is the smallest read that

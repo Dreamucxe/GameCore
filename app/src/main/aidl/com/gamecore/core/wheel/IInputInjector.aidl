@@ -14,6 +14,35 @@ package com.gamecore.core.wheel;
  * which is part of a well-formed pointer stream.
  */
 interface IInputInjector {
+    /**
+     * Sends one complete multi-pointer frame, for Actions playback.
+     *
+     * The three arrays are parallel and describe **every pointer currently down**, in the order the
+     * caller wants them indexed. [action] is the raw `MotionEvent` action without a pointer index:
+     * 0 DOWN, 1 UP, 2 MOVE, 3 CANCEL, 5 POINTER_DOWN, 6 POINTER_UP. The service adds
+     * `changedIndex << ACTION_POINTER_INDEX_SHIFT` for the two pointer actions, so the caller never has
+     * to encode a bitfield across a binder.
+     *
+     * `DOWN` and `UP` carry exactly one pointer; `POINTER_DOWN` carries the new set including the new
+     * finger and names its index in [changedIndex]; `POINTER_UP` carries the set still including the
+     * finger that is leaving. `MOVE` and `CANCEL` carry the set as it stands. The service validates that
+     * the set matches the one it is holding, because a mismatch would either strand a finger or move a
+     * pointer the game never saw go down.
+     *
+     * This shares one stream slot with [down]/[move]/[up]: starting either kind of stream cancels
+     * whatever the other kind left open, so a wheel gesture and a recorded sequence can never stack two
+     * DOWNs into one dispatcher stream.
+     */
+    boolean injectFrame(
+        in int[] pointerIds,
+        in float[] xs,
+        in float[] ys,
+        int action,
+        int changedIndex,
+        long downTime,
+        long eventTime
+    );
+
     /** Starts a pointer stream at (x, y). Returns whether the dispatcher accepted the event. */
     boolean down(int pointerId, float x, float y, long downTime, long eventTime);
 

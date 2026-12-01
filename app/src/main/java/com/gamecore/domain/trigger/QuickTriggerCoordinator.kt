@@ -12,6 +12,7 @@ import android.text.TextUtils
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.gamecore.MainActivity
+import com.gamecore.actions.ActionsController
 import com.gamecore.core.common.ApplicationScope
 import com.gamecore.core.common.valueOrNull
 import com.gamecore.core.model.DisplaySize
@@ -72,6 +73,7 @@ class QuickTriggerCoordinator @Inject constructor(
     private val displaySizes: DisplaySizeController,
     private val displays: DisplayReader,
     private val pointTaps: PointTapController,
+    private val actions: ActionsController,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
 
@@ -206,16 +208,20 @@ class QuickTriggerCoordinator @Inject constructor(
      *
      *  1. §3.7's point trigger, which is one key bound to one spot in one game. It swallows the key it owns —
      *     see [onPointTriggerKey] for why that one is not pass-through.
-     *  2. The Quick Trigger method, which is app-wide. It almost never swallows anything:
+     *  2. Actions, whose per-game profile may bind a volume key to recording or a saved sequence. It claims
+     *     only a key the profile actually names, so an unconfigured game leaves the volume keys alone.
+     *  3. The Quick Trigger method, which is app-wide. It almost never swallows anything:
      *     [QuickTriggerSettings.passThroughKeys] defaults to on, because a volume key that stops changing the
      *     volume is a bug from the user's side of the screen even when it was configured deliberately.
      *
      * For the Quick Trigger only `ACTION_DOWN` is looked at, and repeats are ignored, so holding a key to
      * scroll the volume does not accumulate presses. The point trigger needs both edges and reads them
-     * itself, which is why it is consulted before that guard rather than after it.
+     * itself, which is why it is consulted before that guard rather than after it. Actions' claim is also
+     * before the guard for the same reason: a recording shortcut needs to see a held key's edges.
      */
     fun onKeyEvent(keyCode: Int, action: Int, repeatCount: Int, eventTimeMillis: Long): Boolean {
         if (onPointTriggerKey(keyCode, action, repeatCount, eventTimeMillis)) return true
+        if (actions.onVolumeKey(keyCode, action, repeatCount)) return true
 
         val config = settings
         if (!config.enabled || !config.method.isKeyBased) return false

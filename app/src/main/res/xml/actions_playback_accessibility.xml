@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    GameCore's optional Actions playback accessibility service.
+
+    The narrowest configuration that can dispatch a gesture:
+
+      - android:canPerformGestures="true" is the only capability requested. It lets GameCore call
+        dispatchGesture with the strokes the user recorded.
+      - No android:accessibilityEventTypes. The attribute is optional and its absence means the platform
+        dispatches no accessibility events to this service at all. GameCore does not need to know which
+        app is in front or what its windows contain, so it does not ask.
+      - android:canRetrieveWindowContent="false". Stated explicitly: this service reads no screen
+        content, no text and no other app's UI.
+      - No key filtering. Volume keys are QuickTriggerAccessibilityService's job, and a user who wants
+        only that shortcut should not have to grant touch injection as well.
+
+    feedbackType is feedbackGeneric because the platform requires a value and none of the real ones
+    apply: this service provides no spoken, haptic, audible or visual feedback.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/actions_accessibility_description" />

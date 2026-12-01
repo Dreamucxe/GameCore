@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 5.13.1" src="https://img.shields.io/badge/version-5.13.1-7C5CFF?style=flat-square">
+  <img alt="Version 5.14.0" src="https://img.shields.io/badge/version-5.14.0-7C5CFF?style=flat-square">
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="No root required" src="https://img.shields.io/badge/No%20root-required-2EA043?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/No%20telemetry-offline-FF8FB1?style=flat-square">
@@ -18,7 +18,7 @@
 <p align="center"><sub><strong>No root</strong> · <strong>No account</strong> · <strong>No backend</strong> · <strong>No analytics</strong> · <strong>Sideload only</strong></sub></p>
 
 <p align="center">
-  <a href="#whats-new-in-5131">What's new in 5.13.1</a> ·
+  <a href="#whats-new-in-5140">What's new in 5.14.0</a> ·
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#install">Install</a> ·
@@ -31,6 +31,28 @@
 
 > [!IMPORTANT]
 > **The rule:** if GameCore cannot measure it, it says so. A missing reading is shown as *unavailable*, with the reason — never as a zero, an estimate, or a green checkmark.
+
+## What's new in 5.14.0
+
+**Released 1 December 2026.** Actions: record the fingers you put on the screen and play them back into a
+game, with the limits stated rather than papered over.
+
+| Change | What it does |
+| :--- | :--- |
+| **Touch recording** | With Shizuku, Actions reads a touchscreen's kernel event node and keeps every finger, position, pressure and microsecond timestamp. There is no partial "record one finger" mode pretending to be the feature: without a readable touchscreen node, recording is unavailable and says why. |
+| **True multi-touch playback** | Playback injects Android's own multi-pointer `MotionEvent` stream through the existing Shizuku bridge, so a sequence that holds two or more fingers down replays as one gesture. A sequence the device cannot inject is refused; it is never flattened into a row of sequential taps. |
+| **Honest single-finger fallback** | Without Shizuku, Actions can fall back to GameCore's accessibility service for one pointer: real gestures for simple sequences, refused multi-finger sequences, and a label on the editor, monitor and diagnostics saying which backend ran. |
+| **Editor, triggers and keys** | Edit at stroke granularity — delete a stroke or finger, move it, re-time the whole sequence, play a prefix, repeat or loop, and chain saved sequences. Ten floating triggers per game profile and independent Volume Up / Volume Down bindings start recording, save, pause, play a sequence or stop Actions, claimed only while the tracked game is in front. |
+| **Diagnostics and calibration** | A capability card reports what this device actually measured. Diagnostics lists the touchscreen's nodes and raw axis ranges, and an axis-correction switch set (rotation, swap, flips) is stored on the device and applied to new recordings, so a sideways or mirrored capture can be fixed without rewriting older ones. |
+| **Files are untrusted input** | Import is capped at 8 MB, 200,000 points, 120-character names, 32 chain links and one-hour chain delays, with coordinates inside the display, non-negative times, pressure in `0..1`, finger ids below 32 and a recomputed duration. A file that fails a check is rejected with a sentence, and a stored sequence that has problems still opens with its problems listed. |
+
+> [!WARNING]
+> Automating a game can break its terms of service and its anti-cheat. Actions is for games and modes
+> where automation is allowed; GameCore cannot tell whether a game permits it, says so on every Actions
+> screen, and reports a gesture it could not deliver instead of claiming it landed. Shizuku is what makes
+> recording and multi-finger playback possible; the accessibility path is a labelled one-pointer fallback,
+> not a substitute for it. Full setup, limits and troubleshooting are in
+> [`docs/actions-capabilities.md`](docs/actions-capabilities.md).
 
 ## What's new in 5.13.1
 
@@ -62,7 +84,7 @@ No behaviour changed in the 5.13.0 features themselves.
 
 | | |
 | :--- | :--- |
-| **Latest release** | 5.13.1 · 27 November 2026 |
+| **Latest release** | 5.14.0 · 1 December 2026 |
 | **Platform** | Android 8.0+ (API 26) · `arm64-v8a` / `armeabi-v7a` |
 | **Built with** | Kotlin 2.0.21 · Jetpack Compose · Material 3 · Hilt · Room + SQLCipher |
 | **Codebase** | 1,152 Kotlin source files · roughly 293,000 lines (app, SDK, Studio) |
@@ -462,6 +484,7 @@ separate **[Plugin Studio feature map and tutorial](docs/PLUGIN_STUDIO_FEATURE_G
 | **Monitoring** | Per-core CPU, memory, battery, thermal, GPU, display, touch sampling, network and storage |
 | **Sessions** | Encrypted history, graphs, timeline, frame-time attribution, network verdicts, shareable cards and receipts |
 | **Aim Lab** | First-person 3D arena, seven training modes, weapon editor, records and exports |
+| **Actions** | Touch recording, true multi-touch playback, stroke editing, chains, ten floating triggers, volume-key bindings and axis calibration |
 | **Plugins** | Data-only themes, widgets, screens, settings and overlay modules |
 
 The rest of this section is the long version: every overlay, profile field, reading and session rule, with the edge cases named rather than hidden.
@@ -584,6 +607,35 @@ travels with the averages — four samples and four hundred are different claims
 read alone in a chat window with nothing beside it to qualify it. The game's own label is the
 one string on it GameCore did not write, so it is stripped of control characters, collapsed
 and clamped before being drawn, and it contributes nothing to the filename.
+
+### Actions
+
+Record the fingers you put on a touchscreen, then replay them into a game as real injected touches.
+It is not a tap macro: each sample keeps its finger, position, pressure and microsecond timestamp, and
+playback sends Android's own multi-pointer `MotionEvent` stream through the same Shizuku bridge the
+wheel uses. Two fingers held down replay as two fingers held down; a sequence this device cannot inject
+is refused rather than turned into a row of sequential taps.
+
+What each path can actually do is measured on the device, not assumed. **Shizuku** is what reads a
+touchscreen's kernel event node and injects several pointers at once. Without it, GameCore's own
+accessibility service is a real **single-pointer** fallback: it plays one-finger sequences as gestures,
+refuses multi-finger ones, and every screen that shows the result names the backend it used. Ten
+floating triggers per game profile and independent Volume Up / Volume Down bindings cover recording,
+saving, pausing, playing a sequence and stopping Actions, claimed only while the tracked game is in
+front and behind the game profile's own point trigger.
+
+The editor works at stroke granularity — one finger's run from touch-down to lift — so a stroke can be
+deleted, moved, or the whole sequence re-timed without leaving a half-edited sample behind. A prefix can
+be played for testing, and a sequence can repeat or chain others once. Pause is taken at a gesture
+boundary so a game never sees a finger frozen mid-drag; Stop cancels immediately and releases every
+held pointer. Playback is gated on the tracked game and never injects into GameCore itself.
+
+Diagnostics reports the capability it measured, lists the touchscreen's nodes and raw axis ranges, and
+offers an axis-correction switch set stored on the device for new recordings. Imported files are
+treated as untrusted: size, point count, coordinate, timing, pressure, finger, chain and duration caps
+are enforced before a document reaches the database. Setup, the full limits and troubleshooting live in
+[`docs/actions-capabilities.md`](docs/actions-capabilities.md), and every Actions screen carries the
+anti-automation warning because GameCore cannot know what a given game permits.
 
 ### Game storage
 

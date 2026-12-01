@@ -483,6 +483,32 @@
         </service>
 
         <!--
+          The optional accessibility service that plays recorded Actions gestures.
+
+          A separate component from the quick-trigger service above because the two
+          capabilities are unrelated: a user who wants the volume shortcut should not
+          have to grant touch injection, and a user who wants playback should not have
+          to grant key filtering. actions_playback_accessibility.xml declares no event
+          types and canRetrieveWindowContent="false"; canPerformGestures is the only
+          capability requested.
+
+          Exported and guarded by BIND_ACCESSIBILITY_SERVICE, which only the system
+          holds. The system binds it when the user enables it in Accessibility settings.
+        -->
+        <service
+            android:name=".service.ActionsPlaybackAccessibilityService"
+            android:exported="true"
+            android:label="@string/actions_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/actions_playback_accessibility" />
+        </service>
+
+        <!--
           Screenshots and recordings are handed to other apps as content URIs with a
           one-shot read grant, never as file paths, so GameCore needs no storage
           permission on any API level.

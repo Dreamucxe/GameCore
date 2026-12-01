@@ -2,6 +2,7 @@ package com.gamecore.di
 
 import android.content.Context
 import androidx.room.Room
+import com.gamecore.data.database.ActionsDao
 import com.gamecore.data.database.ColorPresetDao
 import com.gamecore.data.database.ConfigBackupDao
 import com.gamecore.data.database.ControllerProfileDao
@@ -82,6 +83,9 @@ object DatabaseModule {
 
     @Provides
     fun gameProfileDao(database: GameCoreDatabase): GameProfileDao = database.gameProfiles()
+
+    @Provides
+    fun actionsDao(database: GameCoreDatabase): ActionsDao = database.actions()
 
     @Provides
     fun hudLayoutDao(database: GameCoreDatabase): HudLayoutDao = database.hudLayouts()

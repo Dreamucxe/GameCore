@@ -987,6 +987,92 @@ internal object GameCoreMigrations {
         }
     }
 
+    /**
+     * Version 25 → 26: the Actions touch record/playback tables.
+     *
+     * Three new tables and three indexes, strictly additive — no existing table is altered and no row is
+     * rewritten, so a user updating from 25 keeps every session, profile, benchmark and controller
+     * result. The tables start empty, which is the truth: no recording existed before the feature did.
+     *
+     * `action_profiles` is keyed by a unique `package_name` because one game has one profile; the two
+     * volume columns hold a `VolumeAction` name, parsed defensively above the persistence line. The
+     * sequence ids are nullable because an unbound key is a complete state, not a missing one.
+     *
+     * `action_sequences.document` is the whole point list as one versioned JSON document from
+     * [com.gamecore.actions.data.ActionSequenceCodec], not a row per sample. A recording can hold up to
+     * 200 000 samples; a point table would make one save 200 000 inserts and one read a 200 000-row join,
+     * and would repeat the sequence's name, geometry, repeat and chain on every row. The codec's hard
+     * point cap is what keeps a single row bounded, and the point count, duration and screen geometry are
+     * denormalised beside the document so the library list never parses JSON. `profile_id` is nullable
+     * because an imported sequence may belong to no game yet; its index keeps a per-profile list off a
+     * full-table scan.
+     *
+     * `action_triggers` has a unique `(profile_id, slot)` index, which is what makes "slot 3" mean one
+     * button. A save replaces the set wholesale inside [ActionsDao.replaceTriggers]. `visible` is
+     * `INTEGER NOT NULL` because SQLite has no boolean type and Room maps a Kotlin `Boolean` to 0/1.
+     *
+     * There are no foreign keys, matching the other config tables: the cascade is one explicit
+     * transaction in [ActionsDao.deleteProfileCascade], and this migration cannot fail halfway on a
+     * constraint order. The DDL matches the entities and the generated `26.json` exactly — a difference
+     * in a column's name, affinity or nullability fails Room's validation on open.
+     */
+    val MIGRATION_25_26 = object : Migration(25, 26) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `action_profiles` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`package_name` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`volume_up` TEXT NOT NULL, " +
+                    "`volume_down` TEXT NOT NULL, " +
+                    "`volume_up_sequence_id` INTEGER, " +
+                    "`volume_down_sequence_id` INTEGER, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL)",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_action_profiles_package_name` " +
+                    "ON `action_profiles` (`package_name`)",
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `action_sequences` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`profile_id` INTEGER, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`package_name` TEXT, " +
+                    "`document` TEXT NOT NULL, " +
+                    "`point_count` INTEGER NOT NULL, " +
+                    "`duration_us` INTEGER NOT NULL, " +
+                    "`screen_width` INTEGER NOT NULL, " +
+                    "`screen_height` INTEGER NOT NULL, " +
+                    "`rotation` INTEGER NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_action_sequences_profile_id` " +
+                    "ON `action_sequences` (`profile_id`)",
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `action_triggers` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`profile_id` INTEGER NOT NULL, " +
+                    "`slot` INTEGER NOT NULL, " +
+                    "`sequence_id` INTEGER, " +
+                    "`label` TEXT NOT NULL, " +
+                    "`x_fraction` REAL NOT NULL, " +
+                    "`y_fraction` REAL NOT NULL, " +
+                    "`size_dp` INTEGER NOT NULL, " +
+                    "`opacity_percent` INTEGER NOT NULL, " +
+                    "`visible` INTEGER NOT NULL)",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_action_triggers_profile_id_slot` " +
+                    "ON `action_triggers` (`profile_id`, `slot`)",
+            )
+        }
+    }
+
     /** Every migration, in order, for [androidx.room.RoomDatabase.Builder.addMigrations]. */
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
@@ -1013,5 +1099,6 @@ internal object GameCoreMigrations {
         MIGRATION_22_23,
         MIGRATION_23_24,
         MIGRATION_24_25,
+        MIGRATION_25_26,
     )
 }

@@ -237,6 +237,21 @@ class ShizukuShell @Inject constructor(
         }
 
     /**
+     * Spawns a long-lived read-only command and hands the caller its process.
+     *
+     * [execute] drains a command and waits for it to exit, which is the right shape for a `dumpsys` and
+     * the wrong one for a touchscreen: `cat /dev/input/eventN` never exits while the screen is on. This
+     * method is the same [Shizuku.newProcess] call without the drain, and it is deliberately restricted
+     * to [ShellCommand.Effect.READ_ONLY] commands so a caller cannot use it to leave a writer running.
+     * The caller owns the process and must destroy it when the stream is no longer wanted.
+     */
+    fun openStream(command: ShellCommand): Process? {
+        if (!command.isReadOnly) return null
+        if (!state.value.isUsable) return null
+        return newProcess(command.argv.toTypedArray())
+    }
+
+    /**
      * Spawns the process, drains it inside its budget, and reports what it did.
      *
      * The drain itself is [drainWithin], which is where the bound lives and the one

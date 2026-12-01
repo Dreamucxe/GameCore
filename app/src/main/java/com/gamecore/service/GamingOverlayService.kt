@@ -9,9 +9,15 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.widget.Toast
 import android.view.MotionEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,14 +26,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.gamecore.MainActivity
 import com.gamecore.R
+import com.gamecore.actions.ActionsController
+import com.gamecore.actions.overlay.ActionsOverlay
 import com.gamecore.core.common.AccessLevel
 import com.gamecore.core.common.Formatters
 import com.gamecore.core.common.NotificationChannels
@@ -98,6 +109,7 @@ import com.gamecore.core.overlay.OverlayFrame
 import com.gamecore.core.overlay.OverlayLevel
 import com.gamecore.core.overlay.OverlayLevelState
 import com.gamecore.core.overlay.OverlayPanelState
+import com.gamecore.core.overlay.OverlayPalette
 import com.gamecore.core.overlay.OverlayPlacement
 import com.gamecore.core.overlay.AspectChips
 import com.gamecore.core.overlay.CrosshairChips
@@ -331,6 +343,25 @@ class GamingOverlayService : GameCoreService() {
      * makes the floating handle, the settings screen and the overlay agree about whether injection is on.
      */
     @Inject lateinit var wheel: WheelController
+
+    /**
+     * The Actions recorder/playback orchestrator.
+     *
+     * Injected rather than constructed here because its state must outlive this service: a recording
+     * started over a game continues when the overlay is torn down and rebuilt, and the app screen reads
+     * the same controller. The service supplies the foreground game and the windows; it does not own the
+     * session.
+     */
+    @Inject lateinit var actions: ActionsController
+
+    /**
+     * The Actions trigger and status windows.
+     *
+     * Null until [onCreate] has built the window manager, and null again after [onDestroy] detaches it.
+     * Kept as a field rather than created per reconcile because it holds the record of which trigger is
+     * drawn in which slot.
+     */
+    private var actionsOverlay: ActionsOverlay? = null
 
     override val notificationId: Int = NotificationChannels.ID_OVERLAY
 
@@ -784,7 +815,14 @@ class GamingOverlayService : GameCoreService() {
         super.onCreate()
         if (!goForeground()) return
         host.start()
-        windows = OverlayWindows(this, permissions)
+        val manager = OverlayWindows(this, permissions)
+        windows = manager
+        // Attached after the manager exists and before the first reconcile, so the first foreground game
+        // already has its triggers when the overlay comes up. The overlay owns its own collection of
+        // controller state; the service only hands it the windows and the accent.
+        actionsOverlay = ActionsOverlay(this, actions, lifecycleScope, accent).also {
+            it.attach(manager, host)
+        }
         observe()
     }
 
@@ -861,6 +899,10 @@ class GamingOverlayService : GameCoreService() {
         // stick flag, which is what keeps injection off after the next process start.
         closeWheelQuickPanel()
         wheel.disengage()
+        // Actions' windows come down through their own manager first, so its slot bookkeeping is cleared
+        // rather than left believing a window is up after hideAll empties the map.
+        actionsOverlay?.detach()
+        actionsOverlay = null
         windows?.hideAll()
         windows = null
         // After the windows, never before: `DESTROYED` disposes every composition, and a composition
@@ -871,6 +913,17 @@ class GamingOverlayService : GameCoreService() {
     }
 
     // ------------------------------------------------------------------------------- observation
+
+    /**
+     * The uid the injector should address, or -1 when the package is not visible to this user.
+     *
+     * The same value [com.gamecore.core.wheel.WheelController] resolves for its own stream. Duplicating
+     * the four lines rather than calling into the wheel keeps Actions usable when the wheel is disabled;
+     * -1 is the helper's documented "inject untargeted" value, so a failure here is a fallback rather
+     * than a broken session.
+     */
+    private fun resolveGameUid(packageName: String): Int =
+        runCatching { packageManager.getApplicationInfo(packageName, 0).uid }.getOrDefault(-1)
 
     private fun observe() {
         watchScreenState()
@@ -1046,6 +1099,10 @@ class GamingOverlayService : GameCoreService() {
                 .collectLatest { playing ->
                     if (playing == null) {
                         frontProfile.value = null
+                        // No game means no Actions profile and no triggers. The controller keeps any
+                        // recording or playback that is already running: a game closing mid-session is
+                        // exactly when the status chip's Stop has to keep working.
+                        actions.setForegroundGame(null, null, null)
                         // Reconciled on the way out as well as the way in, and this is the branch that
                         // matters: the marker is drawn for the *tracked game's* point, so a game closing
                         // must take the mark down with it. Without this the mark would sit on the home
@@ -1054,6 +1111,14 @@ class GamingOverlayService : GameCoreService() {
                     } else {
                         profiles.observeProfileFor(playing).collect {
                             frontProfile.value = it
+                            // The Actions profile is associated by package name, not by GameCore's
+                            // profile id: a game with no GameCore profile still gets Actions triggers,
+                            // and a GameCore profile that is disabled must not disable them.
+                            actions.setForegroundGame(
+                                packageName = playing,
+                                label = it?.label ?: playing,
+                                uid = resolveGameUid(playing),
+                            )
                             // Every emission, not only the first. The marker window is driven off this
                             // profile's trigger config, so a point placed — by this service's own placement
                             // overlay or by the profile editor on another screen — has to reach reconcile()
@@ -3602,6 +3667,38 @@ class GamingOverlayService : GameCoreService() {
             PanelTab.SESSION to listOf(
                 toggle("silence_dnd", OverlayAction.DO_NOT_DISTURB),
                 toggle("open_gamecore", OverlayAction.OPEN_APP),
+                PanelControl(id = "actions", label = "Actions") {
+                    // A panel control that opens a screen rather than toggling a device state. It is
+                    // still a PanelControl so the reachability map can promise it exists: the panel's
+                    // coverage test counts controls, not the shape of what they draw.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OverlayPalette.PanelPlate)
+                            .clickable {
+                                // The panel is a full-screen window; the app cannot come to the front
+                                // behind it. Closing first is also what the user sees: the panel goes,
+                                // then the editor arrives.
+                                closePanel()
+                                openApp(Destination.Actions.EXTERNAL)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Actions",
+                            color = OverlayPalette.Text,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                        )
+                        Text(
+                            text = "Record and replay touches · open the editor",
+                            color = OverlayPalette.Muted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                },
             ),
         )
     }

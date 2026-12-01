@@ -102,6 +102,8 @@
     -->
     <string name="trigger_accessibility_label">GameCore quick trigger</string>
     <string name="trigger_accessibility_description">Lets the volume-key shortcut work while you are in a game instead of only while GameCore is on screen. GameCore reads nothing but the volume keys through this service: no screen contents, no text you type, no other app\'s windows, and nothing leaves your device. Optional — the shortcut works without it whenever GameCore is the app in front.</string>
+    <string name="actions_accessibility_label">GameCore Actions playback</string>
+    <string name="actions_accessibility_description">Plays the single-finger taps and swipes you recorded in Actions when Shizuku is not available. GameCore reads no screen contents and no text through this service; it only dispatches the gestures you recorded. Multi-finger sequences need Shizuku, and GameCore will not turn them into sequential taps. Optional — nothing else in the app uses this service.</string>
 
     <!--
       Why a control-panel button cannot be used. Shown under the greyed button itself, so each one has

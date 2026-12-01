@@ -720,6 +720,53 @@ sealed interface Destination {
         fun routeFor(sessionId: Long): String = "${AimLabRoutes.RESULTS}/$sessionId"
     }
 
+    /**
+     * Actions: the touch recorder and playback library.
+     *
+     * Reached from the floating panel's Session tab and from outside the app by the panel's own
+     * control, which is why it has an [EXTERNAL] token. The editor, monitor, trigger editor and
+     * diagnostics are pushed from here and are deliberately not externally reachable: each needs a
+     * sequence or a profile chosen in the app, and an outside caller has no business choosing one.
+     */
+    data object Actions : Destination {
+        override val route = "actions"
+
+        const val EXTERNAL = "actions"
+    }
+
+    /**
+     * One sequence's timeline editor.
+     *
+     * `actions/editor/0` is the unsaved draft the recorder hands over before the user has named it; a
+     * saved sequence uses its Room id. The ViewModel reads the argument as either a Long or a String,
+     * like [HudEditor], so a route change cannot silently edit the wrong row.
+     */
+    data object ActionsEditor : Destination {
+        override val route = "actions/editor/{$ARG_ID}"
+        fun routeFor(sequenceId: Long): String = "actions/editor/$sequenceId"
+    }
+
+    /** The live playback monitor: progress, backend, pause/resume and the emergency stop. */
+    data object ActionsMonitor : Destination {
+        override val route = "actions/monitor"
+    }
+
+    /**
+     * The ten floating triggers of one game profile.
+     *
+     * The profile is an argument rather than read from the foreground-game state because the user is
+     * looking at GameCore itself while editing, which is exactly when no game is tracked.
+     */
+    data object ActionsTriggers : Destination {
+        override val route = "actions/triggers/{$ARG_ID}"
+        fun routeFor(profileId: Long): String = "actions/triggers/$profileId"
+    }
+
+    /** Capability report, touchscreen discovery and the coordinate calibration test. */
+    data object ActionsDiagnostics : Destination {
+        override val route = "actions/diagnostics"
+    }
+
     companion object {
         const val ARG_ID = "id"
         const val ARG_PACKAGE = "package"
@@ -806,6 +853,9 @@ sealed interface Destination {
             // The wheel's quick panel over a game. It has room for a few chips, not for profile editing
             // or injector diagnostics, so its full-settings action names this screen.
             Wheels.EXTERNAL to Wheels,
+            // The floating panel's Actions row. The panel is over a game and cannot host a library,
+            // a timeline or a ten-slot trigger editor; it opens the screen that can.
+            Actions.EXTERNAL to Actions,
         )
 
         /** The destination an intent asked for, or null for anything unrecognised. */

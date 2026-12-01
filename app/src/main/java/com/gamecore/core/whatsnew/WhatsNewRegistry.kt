@@ -35,6 +35,54 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 76,
+            versionName = "5.14.0",
+            date = "2026-12-01",
+            features = listOf(
+                FeatureNote(
+                    "Actions: touch recording",
+                    "With Shizuku, Actions reads a touchscreen's kernel event node and keeps every " +
+                        "finger, position, pressure and microsecond timestamp. Without a readable " +
+                        "touchscreen node recording is unavailable and says why, rather than " +
+                        "capturing a partial stream and calling it the feature.",
+                ),
+                FeatureNote(
+                    "True multi-touch playback",
+                    "Playback injects Android's own multi-pointer MotionEvent stream through the " +
+                        "existing Shizuku bridge, so a sequence that holds several fingers down " +
+                        "replays as one gesture. A sequence this device cannot inject is refused, " +
+                        "never flattened into sequential taps.",
+                ),
+                FeatureNote(
+                    "A labelled single-pointer fallback",
+                    "Without Shizuku, GameCore's accessibility service can play one-finger " +
+                        "sequences as real gestures. Multi-finger sequences are still refused, and " +
+                        "the editor, monitor and diagnostics name the backend that actually ran.",
+                ),
+                FeatureNote(
+                    "Editor, triggers and volume keys",
+                    "Edit at stroke granularity: delete a stroke or a whole finger, move it, re-time " +
+                        "the sequence, play a prefix, repeat or loop, and chain other sequences once. " +
+                        "Each game profile gets ten floating triggers and independent Volume Up / " +
+                        "Volume Down bindings, claimed only while the tracked game is in front.",
+                ),
+                FeatureNote(
+                    "Diagnostics and calibration",
+                    "A capability card reports what this device measured. Diagnostics lists the " +
+                        "touchscreen's nodes and raw axis ranges and stores an axis-correction switch " +
+                        "set for new recordings, so a sideways or mirrored capture can be corrected " +
+                        "without rewriting older ones.",
+                ),
+                FeatureNote(
+                    "Imported files are untrusted",
+                    "Import caps size, points, name length, chain length and delay, and checks " +
+                        "coordinates, times, pressure, finger ids and a recomputed duration before " +
+                        "anything reaches the database. A stored sequence with problems still opens " +
+                        "with those problems listed.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 75,
             versionName = "5.13.1",
             date = "2026-11-26",

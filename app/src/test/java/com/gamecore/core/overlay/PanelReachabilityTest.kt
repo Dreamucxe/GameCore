@@ -42,6 +42,11 @@ class PanelReachabilityTest {
     }
 
     @Test
+    fun actionsIsReachableFromTheSessionTab() {
+        assertEquals(PanelTab.SESSION, PanelReachability.tabOf("actions"))
+    }
+
+    @Test
     fun ofRoundTripsKnownNameAndNullsUnknown() {
         assertEquals(PanelTab.DISPLAY, PanelTab.of(PanelTab.DISPLAY.name))
         assertNull(PanelTab.of("NOT_A_REAL_TAB"))

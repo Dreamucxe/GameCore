@@ -119,8 +119,16 @@ class ShizukuInputBridge @Inject constructor(
     @Volatile
     private var targetUid: Int = -1
 
-    @Volatile
-    private var wantBound = false
+    /**
+     * The features that currently need the helper.
+     *
+     * A set rather than a flag because the wheel and Actions share one privileged process: the wheel
+     * being switched off must not tear down a sequence Actions is playing, and Actions finishing must
+     * not leave the wheel without its injector. The helper is bound while at least one owner remains.
+     */
+    private val owners = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private val wantBound: Boolean get() = owners.isNotEmpty()
 
     /** Guards the binder reference and the event counters; never held across a binder call to the UI. */
     private val lock = Any()
@@ -146,7 +154,7 @@ class ShizukuInputBridge @Inject constructor(
             val service = binder?.let { IInputInjector.Stub.asInterface(it) }
             if (service == null) {
                 injector = null
-                wantBound = false
+                owners.clear()
                 _state.value = InjectionState(
                     status = InjectionBackendStatus.ERROR,
                     detail = "Shizuku connected but returned no injector binder.",
@@ -182,7 +190,7 @@ class ShizukuInputBridge @Inject constructor(
                 // and require an explicit retry after an app/OS update rather than leave a shell process
                 // bound behind a disabled wheel.
                 injector = null
-                wantBound = false
+                owners.clear()
                 runCatching { service.releaseAll() }
                 runCatching { service.destroy() }
                 main.post {
@@ -202,7 +210,7 @@ class ShizukuInputBridge @Inject constructor(
 
         override fun onServiceDisconnected(name: ComponentName?) {
             injector = null
-            wantBound = false
+            owners.clear()
             _state.value = InjectionState(
                 status = InjectionBackendStatus.CONNECTION_LOST,
                 detail = "The privileged helper disconnected. Arm the wheel to reconnect.",
@@ -213,7 +221,7 @@ class ShizukuInputBridge @Inject constructor(
 
         override fun onBindingDied(name: ComponentName?) {
             injector = null
-            wantBound = false
+            owners.clear()
             _state.value = InjectionState(
                 status = InjectionBackendStatus.CONNECTION_LOST,
                 detail = "Shizuku's binder died. Start Shizuku again, then arm the wheel.",
@@ -225,7 +233,7 @@ class ShizukuInputBridge @Inject constructor(
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         injector = null
-        wantBound = false
+        owners.clear()
         _state.value = InjectionState(
             status = InjectionBackendStatus.CONNECTION_LOST,
             detail = "Shizuku stopped. The wheel has been disarmed by the loss of its injector.",
@@ -241,45 +249,74 @@ class ShizukuInputBridge @Inject constructor(
     }
 
     /**
-     * Checks Shizuku and, when it is usable, starts the helper.
+     * Checks Shizuku and, when it is usable, starts the helper for the wheel.
      *
      * Returns the state as it stands immediately. Binding is asynchronous, so the caller reads [state]
      * for BINDING → READY. Nothing here throws: no Shizuku, an old Shizuku, a denied permission and a
      * refused bind are all states, because a wheel switch must not crash a game.
      */
-    fun arm(): InjectionState {
-        wantBound = true
+    fun arm(): InjectionState = armInternal(OWNER_WHEEL)
+
+    /**
+     * The same check for Actions.
+     *
+     * Separate owner so the wheel's settings toggle and an Actions session can coexist. The Shizuku
+     * preflight messages are shared because the requirement is: shell-level injection needs Shizuku.
+     */
+    fun armForActions(): InjectionState = armInternal(OWNER_ACTIONS)
+
+    private fun armInternal(owner: String): InjectionState {
+        owners += owner
         val current = refreshShizuku()
         when {
-            current == ShizukuState.NOT_INSTALLED -> publish(
-                InjectionBackendStatus.SHIZUKU_MISSING,
-                "Shizuku is not installed. The wheel needs Shizuku or Sui for shell-level touch injection.",
-            )
-            current == ShizukuState.INSTALLED_NOT_RUNNING -> publish(
-                InjectionBackendStatus.SHIZUKU_STOPPED,
-                "Shizuku is installed but not running. Start it, then arm the wheel again.",
-            )
-            current == ShizukuState.VERSION_UNSUPPORTED -> publish(
-                InjectionBackendStatus.UNSUPPORTED,
-                "This Shizuku version predates the UserService API GameCore uses. Update Shizuku.",
-            )
-            current != ShizukuState.RUNNING_PERMISSION_GRANTED -> publish(
-                InjectionBackendStatus.PERMISSION_REQUIRED,
-                "Shizuku is running but GameCore does not have its permission. Grant it on the Shizuku screen.",
-            )
+            current == ShizukuState.NOT_INSTALLED -> {
+                owners -= owner
+                publish(
+                    InjectionBackendStatus.SHIZUKU_MISSING,
+                    "Shizuku is not installed. Touch injection needs Shizuku or Sui for shell-level access.",
+                )
+            }
+            current == ShizukuState.INSTALLED_NOT_RUNNING -> {
+                owners -= owner
+                publish(
+                    InjectionBackendStatus.SHIZUKU_STOPPED,
+                    "Shizuku is installed but not running. Start it, then try again.",
+                )
+            }
+            current == ShizukuState.VERSION_UNSUPPORTED -> {
+                owners -= owner
+                publish(
+                    InjectionBackendStatus.UNSUPPORTED,
+                    "This Shizuku version predates the UserService API GameCore uses. Update Shizuku.",
+                )
+            }
+            current != ShizukuState.RUNNING_PERMISSION_GRANTED -> {
+                owners -= owner
+                publish(
+                    InjectionBackendStatus.PERMISSION_REQUIRED,
+                    "Shizuku is running but GameCore does not have its permission. Grant it on the Shizuku screen.",
+                )
+            }
+            injector != null -> refresh()
+            _state.value.status == InjectionBackendStatus.BINDING -> Unit
             else -> bind()
-        }
-        if (current != ShizukuState.RUNNING_PERMISSION_GRANTED) {
-            // A failed arm is complete, not a standing request. Starting or granting Shizuku later must
-            // not create a shell helper until the user explicitly enables the wheel again.
-            wantBound = false
         }
         return _state.value
     }
 
-    /** Releases every injected pointer and tears the helper down. Idempotent. */
-    fun disarm() {
-        wantBound = false
+    /** Releases every injected pointer and tears the helper down, if no other feature needs it. */
+    fun disarm() = disarmInternal(OWNER_WHEEL)
+
+    /** Ends Actions' claim on the helper without disturbing the wheel's. */
+    fun disarmForActions() = disarmInternal(OWNER_ACTIONS)
+
+    private fun disarmInternal(owner: String) {
+        owners -= owner
+        if (wantBound) {
+            // Another feature still holds the helper. Releasing its pointers here would cancel a stream
+            // that is not ours to cancel.
+            return
+        }
         val service = injector
         injector = null
         if (service != null) {
@@ -352,7 +389,50 @@ class ShizukuInputBridge @Inject constructor(
      * anything. Binder failures never throw at the caller — they disarm and return false, because an
      * exception in a touch callback would take down the overlay service.
      */
-    fun send(frame: WheelTouchFrame): Boolean {
+    fun send(frame: WheelTouchFrame): Boolean = callInjector(frame.action.name) { service ->
+        when (frame.action) {
+            WheelAction.DOWN -> service.down(
+                frame.pointerId, frame.x, frame.y, frame.downTime, frame.eventTime,
+            )
+            WheelAction.MOVE -> service.move(
+                frame.pointerId, frame.x, frame.y, frame.downTime, frame.eventTime,
+            )
+            WheelAction.UP -> service.up(
+                frame.pointerId, frame.x, frame.y, frame.downTime, frame.eventTime,
+            )
+            WheelAction.CANCEL -> service.cancel(
+                frame.pointerId, frame.downTime, frame.eventTime,
+            )
+        }
+    }
+
+    /**
+     * One complete multi-pointer frame from Actions.
+     *
+     * [action] is the raw `MotionEvent` action without a pointer index; the helper encodes the index for
+     * POINTER_DOWN/POINTER_UP from [changedIndex]. The arrays are parallel and carry every pointer that
+     * is down, in a stable order. The helper validates the set against the stream it holds, so a planner
+     * bug is reported as a rejected frame instead of leaving a finger pressed in the game.
+     */
+    fun injectFrame(
+        pointerIds: IntArray,
+        xs: FloatArray,
+        ys: FloatArray,
+        action: Int,
+        changedIndex: Int,
+        downTime: Long,
+        eventTime: Long,
+    ): Boolean = callInjector(frameActionName(action)) { service ->
+        service.injectFrame(pointerIds, xs, ys, action, changedIndex, downTime, eventTime)
+    }
+
+    /**
+     * Shared binder call, failure handling and measurement for both stream shapes.
+     *
+     * A dead binder is a state, not an exception: an exception in a touch callback would take down the
+     * overlay service. The measured round trip is diagnostic only; it never delays the event.
+     */
+    private fun callInjector(label: String, call: (IInputInjector) -> Boolean): Boolean {
         val service = injector
         if (service == null) {
             // A dead binder is not a reason to crash a game. Release the app-side gesture and let the
@@ -362,27 +442,14 @@ class ShizukuInputBridge @Inject constructor(
                     status = InjectionBackendStatus.CONNECTION_LOST,
                     isReady = false,
                     bound = false,
-                    detail = "The injector binder disappeared. Arm the wheel to reconnect.",
+                    detail = "The injector binder disappeared. Arm injection again to reconnect.",
                 )
             }
             return false
         }
         val started = System.nanoTime()
         val accepted = try {
-            when (frame.action) {
-                WheelAction.DOWN -> service.down(
-                    frame.pointerId, frame.x, frame.y, frame.downTime, frame.eventTime,
-                )
-                WheelAction.MOVE -> service.move(
-                    frame.pointerId, frame.x, frame.y, frame.downTime, frame.eventTime,
-                )
-                WheelAction.UP -> service.up(
-                    frame.pointerId, frame.x, frame.y, frame.downTime, frame.eventTime,
-                )
-                WheelAction.CANCEL -> service.cancel(
-                    frame.pointerId, frame.downTime, frame.eventTime,
-                )
-            }
+            call(service)
         } catch (error: Throwable) {
             injector = null
             _state.value = _state.value.copy(
@@ -409,7 +476,7 @@ class ShizukuInputBridge @Inject constructor(
             rejectedEvents = _state.value.rejectedEvents + if (accepted) 0 else 1,
             binderMicros = synchronized(lock) { binderAverageMicros.toInt() },
             lastError = if (accepted) _state.value.lastError else {
-                "The dispatcher returned false for ${frame.action.name}."
+                "The dispatcher returned false for $label."
             },
         )
         return accepted
@@ -457,7 +524,7 @@ class ShizukuInputBridge @Inject constructor(
             if (!wantBound) return@post
             try {
                 if (!Shizuku.pingBinder()) {
-                    wantBound = false
+                    owners.clear()
                     publish(
                         InjectionBackendStatus.SHIZUKU_STOPPED,
                         "Shizuku stopped while the injector was binding.",
@@ -465,7 +532,7 @@ class ShizukuInputBridge @Inject constructor(
                     return@post
                 }
                 if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    wantBound = false
+                    owners.clear()
                     publish(
                         InjectionBackendStatus.PERMISSION_REQUIRED,
                         "Shizuku permission was revoked before the injector could bind.",
@@ -474,7 +541,7 @@ class ShizukuInputBridge @Inject constructor(
                 }
                 Shizuku.bindUserService(userServiceArgs, connection)
             } catch (error: Throwable) {
-                wantBound = false
+                owners.clear()
                 _state.value = InjectionState(
                     status = InjectionBackendStatus.ERROR,
                     detail = "Could not bind the injector: ${error.message ?: error.javaClass.simpleName}",
@@ -507,5 +574,19 @@ class ShizukuInputBridge @Inject constructor(
          * one whose class shape may have changed between app versions.
          */
         const val USER_SERVICE_TAG = "gamecore-wheel-injector"
+
+        const val OWNER_WHEEL = "wheel"
+        const val OWNER_ACTIONS = "actions"
+
+        /** Names the raw MotionEvent action for diagnostics, without the pointer-index bits. */
+        fun frameActionName(action: Int): String = when (action and android.view.MotionEvent.ACTION_MASK) {
+            android.view.MotionEvent.ACTION_DOWN -> "DOWN"
+            android.view.MotionEvent.ACTION_UP -> "UP"
+            android.view.MotionEvent.ACTION_MOVE -> "MOVE"
+            android.view.MotionEvent.ACTION_CANCEL -> "CANCEL"
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> "POINTER_DOWN"
+            android.view.MotionEvent.ACTION_POINTER_UP -> "POINTER_UP"
+            else -> "ACTION_$action"
+        }
     }
 }

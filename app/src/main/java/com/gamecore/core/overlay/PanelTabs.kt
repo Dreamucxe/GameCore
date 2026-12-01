@@ -84,6 +84,7 @@ object PanelReachability {
             "end_session",
             "open_gamecore",
             "media_row",
+            "actions",
         ),
     )
 

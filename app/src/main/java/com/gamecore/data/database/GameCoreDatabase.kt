@@ -82,6 +82,20 @@ import androidx.room.RoomDatabase
  * nullable with no default; every sample recorded before this version has no such reading, and
  * NULL is that fact. [GameCoreMigrations.MIGRATION_24_25].
  *
+ * **Version 26** adds `action_profiles`, `action_sequences` and `action_triggers`, the three tables
+ * behind the Actions touch record/playback feature. Strictly additive: no existing table or row is
+ * touched. A profile is one game's volume-key bindings, a trigger row is one floating button, and a
+ * sequence is one recording. The recording's variable-length point list is stored as a single
+ * versioned JSON document in `action_sequences.document` rather than one row per sample: a recording
+ * can hold up to 200 000 samples, and a row per sample would turn one save into 200 000 inserts and
+ * one read into a 200 000-row join while repeating the sequence's name, geometry, repeat and chain on
+ * every row. The document is written and read only through
+ * [com.gamecore.actions.data.ActionSequenceCodec], whose hard point cap keeps one row bounded; the
+ * point count, duration and screen geometry are denormalised beside it so a library list never has
+ * to parse JSON. There are no foreign keys — the cascade a profile delete needs is one explicit
+ * transaction in [ActionsDao.deleteProfileCascade], matching the config tables' discipline.
+ * [GameCoreMigrations.MIGRATION_25_26].
+ *
  * There are no `@TypeConverter`s registered anywhere in this class, deliberately. Enums are stored
  * as their names and parsed back defensively in [Mappers]; a converter would move that parsing
  * into generated code where the fallback for an unrecognised name is a thrown exception rather
@@ -113,8 +127,11 @@ import androidx.room.RoomDatabase
         RomEntity::class,
         SmartBenchmarkEntity::class,
         SmartLearningRecordEntity::class,
+        ActionProfileEntity::class,
+        ActionSequenceEntity::class,
+        ActionTriggerEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
 )
 abstract class GameCoreDatabase : RoomDatabase() {
@@ -152,6 +169,8 @@ abstract class GameCoreDatabase : RoomDatabase() {
     abstract fun romLibrary(): RomDao
 
     abstract fun smartIntelligence(): SmartIntelligenceDao
+
+    abstract fun actions(): ActionsDao
 
     companion object {
         /**

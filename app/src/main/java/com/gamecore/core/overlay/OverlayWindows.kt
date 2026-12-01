@@ -184,7 +184,43 @@ enum class OverlaySlot {
      */
     PLUGIN_MODULE_1,
     PLUGIN_MODULE_2,
-    PLUGIN_MODULE_3;
+    PLUGIN_MODULE_3,
+
+    /**
+     * The ten floating Actions triggers, one window each.
+     *
+     * Each is a small, touchable button the user places over a game and binds to a saved sequence. They
+     * are separate slots rather than one window drawing ten buttons because each has its own stored
+     * position, size and visibility, and a single window would have to be as large as the screen to
+     * contain the one a user parked in the opposite corner — a full-screen dead zone for nine buttons
+     * that are not there. Ten fixed slots also keep [OverlayWindows.live] honest: one view per slot, so
+     * hiding slot 3 can never take down slot 7.
+     *
+     * Only bound and visible triggers are shown. An unbound trigger is not drawn over a game, because a
+     * button that does nothing is a dead zone with no purpose; it is still editable in the Actions
+     * screen, where there is no game underneath to block.
+     */
+    ACTION_TRIGGER_1,
+    ACTION_TRIGGER_2,
+    ACTION_TRIGGER_3,
+    ACTION_TRIGGER_4,
+    ACTION_TRIGGER_5,
+    ACTION_TRIGGER_6,
+    ACTION_TRIGGER_7,
+    ACTION_TRIGGER_8,
+    ACTION_TRIGGER_9,
+    ACTION_TRIGGER_10,
+
+    /**
+     * The compact Actions recording/playback indicator.
+     *
+     * Touchable, unlike the performance pill, because it carries the one control that must always be
+     * reachable while a sequence is injecting: Stop. It is a small strip rather than a full-screen
+     * window, so the dead zone it creates exists exactly while an Actions session is running and covers
+     * only the buttons it draws. Its own slot so showing it never disturbs a trigger, the wheel or the
+     * floating button beside it.
+     */
+    ACTIONS_STATUS;
 
     companion object {
         /**
@@ -196,6 +232,30 @@ enum class OverlaySlot {
          * the number — it cannot see this enum, by design — and a test asserts the two agree.
          */
         val PLUGIN_MODULES: List<OverlaySlot> = listOf(PLUGIN_MODULE_1, PLUGIN_MODULE_2, PLUGIN_MODULE_3)
+
+        /**
+         * The Actions trigger slots in slot order.
+         *
+         * The list's size is the cap [com.gamecore.actions.model.ActionTrigger.MAX_SLOTS] names, and the
+         * two are asserted equal in a test: the model cannot import this enum (it is pure Kotlin and the
+         * planner is unit-tested on the JVM), so the number is stated twice and checked rather than
+         * derived from a magic ten in three places.
+         */
+        val ACTION_TRIGGERS: List<OverlaySlot> = listOf(
+            ACTION_TRIGGER_1,
+            ACTION_TRIGGER_2,
+            ACTION_TRIGGER_3,
+            ACTION_TRIGGER_4,
+            ACTION_TRIGGER_5,
+            ACTION_TRIGGER_6,
+            ACTION_TRIGGER_7,
+            ACTION_TRIGGER_8,
+            ACTION_TRIGGER_9,
+            ACTION_TRIGGER_10,
+        )
+
+        /** The slot for a zero-based trigger index, or null outside 0 until [ACTION_TRIGGERS] size. */
+        fun actionTrigger(index: Int): OverlaySlot? = ACTION_TRIGGERS.getOrNull(index)
     }
 }
 

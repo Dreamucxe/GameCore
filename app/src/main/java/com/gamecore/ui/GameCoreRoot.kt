@@ -93,6 +93,11 @@ import com.gamecore.core.model.StartupAnimationStyle
 import com.gamecore.domain.setup.WizardEntry
 import com.gamecore.themeengine.CalibrationDashboard
 import com.gamecore.ui.backup.BackupRestoreScreen
+import com.gamecore.ui.actions.ActionsDiagnosticsScreen
+import com.gamecore.ui.actions.ActionsEditorScreen
+import com.gamecore.ui.actions.ActionsMonitorScreen
+import com.gamecore.ui.actions.ActionsScreen
+import com.gamecore.ui.actions.ActionsTriggersScreen
 import com.gamecore.ui.capability.CapabilityScreen
 import com.gamecore.ui.color.ColorScreen
 import com.gamecore.ui.components.ScreenPadding
@@ -781,6 +786,46 @@ private fun GameCoreNav(
             WheelsScreen(onBack = back)
         }
 
+        // Actions: the touch recorder and its library. The editor, monitor, trigger editor and
+        // diagnostics are pushed from here rather than made externally reachable — each needs a
+        // sequence or a profile the user chose in the app, and an intent has no business choosing one.
+        composable(Destination.Actions.route) {
+            ActionsScreen(
+                onBack = back,
+                onOpenEditor = { id -> navController.push(Destination.ActionsEditor.routeFor(id)) },
+                onOpenMonitor = { navController.push(Destination.ActionsMonitor.route) },
+                onOpenTriggers = { id ->
+                    navController.push(Destination.ActionsTriggers.routeFor(id))
+                },
+                onOpenDiagnostics = { navController.push(Destination.ActionsDiagnostics.route) },
+            )
+        }
+
+        composable(Destination.ActionsMonitor.route) {
+            ActionsMonitorScreen(
+                onBack = back,
+                onOpenDiagnostics = { navController.push(Destination.ActionsDiagnostics.route) },
+            )
+        }
+
+        composable(Destination.ActionsDiagnostics.route) {
+            ActionsDiagnosticsScreen(onBack = back)
+        }
+
+        composable(
+            route = Destination.ActionsEditor.route,
+            arguments = listOf(navArgument(Destination.ARG_ID) { type = NavType.LongType }),
+        ) {
+            ActionsEditorScreen(onBack = back)
+        }
+
+        composable(
+            route = Destination.ActionsTriggers.route,
+            arguments = listOf(navArgument(Destination.ARG_ID) { type = NavType.LongType }),
+        ) {
+            ActionsTriggersScreen(onBack = back)
+        }
+
         // Charge bypass's standalone control (§3.5 power). A leaf reached from Settings; the per-game switch
         // lives in the profile editor.
         composable(Destination.Charge.route) {
@@ -1417,6 +1462,10 @@ private fun NavHostController.openSearchResult(
 
         Destination.HudEditor.route -> Destination.Hud
         Destination.SessionReport.route -> Destination.Sessions
+        Destination.ActionsEditor.route,
+        Destination.ActionsMonitor.route,
+        Destination.ActionsTriggers.route,
+        Destination.ActionsDiagnostics.route -> Destination.Actions
         else -> null
     }
     if (parent != null) {
