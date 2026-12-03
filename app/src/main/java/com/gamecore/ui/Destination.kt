@@ -100,6 +100,15 @@ sealed interface Destination {
     }
 
     /**
+     * The full-screen 3D Stats layout: CPU, RAM, battery, thermal and refresh rate drawn as hardware
+     * whose shape carries the reading. Home embeds the same module grid directly, so this route is no
+     * longer the way the panel is reached; it remains an internal destination for the full layout.
+     */
+    data object ThreeDStats : Destination {
+        override val route = "three_d_stats"
+    }
+
+    /**
      * Offline device analysis, evidence-backed recommendations, real capture benchmarks and the
      * local outcome history. It is deliberately internal: a benchmark needs an explicit target and
      * informed start action, so an outside intent cannot silently begin one.

@@ -135,6 +135,7 @@ import com.gamecore.ui.graphics.GraphicsScreen
 import com.gamecore.ui.network.NetworkStabilityScreen
 import com.gamecore.ui.overlay.OverlayScreen
 import com.gamecore.ui.performance.PerformanceScreen
+import com.gamecore.ui.threedstats.ThreeDStatsScreen
 import com.gamecore.ui.permissions.PermissionsScreen
 import com.gamecore.ui.recovery.RecoveryScreen
 import com.gamecore.ui.plugins.PluginAutomationHistoryRoute
@@ -756,6 +757,17 @@ private fun GameCoreNav(
 
         composable(Destination.Performance.route) {
             PerformanceScreen(onNavigate = open)
+        }
+
+        composable(Destination.ThreeDStats.route) {
+            ThreeDStatsScreen(
+                onBack = back,
+                // The brief's "Performance" and "Graphs" tabs both land on the existing Performance
+                // screen: this build has no separate Graphs destination, and its graph cards already
+                // live there. One route, so the two tabs cannot drift apart.
+                onOpenPerformance = { open(Destination.Performance) },
+                onOpenGraphs = { open(Destination.Performance) },
+            )
         }
 
         composable(Destination.Intelligence.route) {

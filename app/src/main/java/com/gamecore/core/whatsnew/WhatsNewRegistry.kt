@@ -35,6 +35,26 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 77,
+            versionName = "5.15.0",
+            date = "2026-12-02",
+            features = listOf(
+                FeatureNote(
+                    "3D Stats",
+                    "Home's Live performance section now draws CPU cores, memory banks, the battery, " +
+                        "temperature and refresh rate as hardware whose shape carries the reading. The " +
+                        "existing 3D Home switch turns the panel on or off. Every value comes from the " +
+                        "existing monitor; a sensor this device does not expose says N/A rather than " +
+                        "guessing.",
+                ),
+                FeatureNote(
+                    "Reduced effects",
+                    "A Settings switch keeps the 3D instrument shapes on Home but stops their pulse, " +
+                        "scrolling wave and glow. Low-RAM devices turn it on automatically.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 76,
             versionName = "5.14.0",
             date = "2026-12-01",

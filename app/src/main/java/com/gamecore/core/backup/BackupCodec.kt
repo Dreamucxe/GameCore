@@ -304,6 +304,7 @@ object BackupCodec {
         put("compactDensity", s.compactDensity)
         put("showBuiltInHomeStats", s.showBuiltInHomeStats)
         put("show3DHomeStats", s.show3DHomeStats)
+        put("reducedEffects", s.reducedEffects)
         put("animations", s.animations.name)
         put("startupAnimation", s.startupAnimation.name)
         put("hapticsEnabled", s.hapticsEnabled)
@@ -721,6 +722,7 @@ object BackupCodec {
             compactDensity = o.optBoolean("compactDensity", d.compactDensity),
             showBuiltInHomeStats = o.optBoolean("showBuiltInHomeStats", d.showBuiltInHomeStats),
             show3DHomeStats = o.optBoolean("show3DHomeStats", d.show3DHomeStats),
+            reducedEffects = o.optBoolean("reducedEffects", d.reducedEffects),
             animations = enumByName(o.optString("animations"), d.animations),
             startupAnimation = enumByName(o.optString("startupAnimation"), d.startupAnimation),
             hapticsEnabled = o.optBoolean("hapticsEnabled", d.hapticsEnabled),

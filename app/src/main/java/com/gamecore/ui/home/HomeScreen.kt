@@ -157,6 +157,8 @@ import com.gamecore.ui.theme.RedlineBanner
 import com.gamecore.ui.theme.Spacing
 import com.gamecore.ui.theme.StatLabelStyle
 import com.gamecore.ui.theme.StatValueStyle
+import com.gamecore.ui.threedstats.ThreeDStatsInline
+import com.gamecore.ui.threedstats.ThreeDStatsViewModel
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -202,6 +204,14 @@ fun HomeScreen(
     // the point — stops it when the user navigates away. The sparkline ring buffers are filled and
     // cleared by that same subscription (§4.3): no timer runs behind a screen nobody is looking at.
     val readouts by viewModel.readouts.collectAsStateWithLifecycle(HomeReadouts.AWAITING)
+
+    // The 3D instruments on Home are the same modules as the full-screen 3D Stats view. They read the
+    // snapshot this screen is already sampling, and the existing "3D home stats" switch stays the way
+    // to turn them off; Details no longer leaves Home for them.
+    val threeDViewModel: ThreeDStatsViewModel = hiltViewModel()
+    val threeDSnapshot by threeDViewModel.snapshots.collectAsStateWithLifecycle()
+    val threeDReduced by threeDViewModel.reducedEffects.collectAsStateWithLifecycle()
+    val animationsEnabled = LocalAnimationsEnabled.current
 
     // §A1's card carries its own ViewModel (see SetupCard for why), and Home reads its state here rather
     // than only inside the card so the list can leave the slot out altogether when there is nothing to
@@ -500,26 +510,15 @@ fun HomeScreen(
                 )
             }
             if (state.show3DHomeStats) {
-                // The 3D instruments are drawn for an equal two-column bound. The bento's wide first
-                // cell would stretch their artwork, so this style keeps the grid it was designed for
-                // and only the heading above it changes.
-                metrics.chunked(TILES_PER_ROW).forEach { row ->
-                    item {
-                        TileRow(modifier = padded.animateItem()) {
-                            row.forEach { readout ->
-                                MetricTile(
-                                    readout = readout,
-                                    icon = metricIcon(readout.label),
-                                    trend = trendFor(readout.label, readouts),
-                                    cpuCores = readouts.cpuCores,
-                                    use3D = true,
-                                    onClick = { onNavigate(Destination.Performance) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            repeat(TILES_PER_ROW - row.size) { Spacer(modifier = Modifier.weight(1f)) }
-                        }
-                    }
+                // The switch that used to swap in the small 3D tiles now swaps in the full instrument
+                // panel: the same modules, snapshot mapping and reduced-effects rules as the 3D Stats
+                // screen, so Home and the detail view cannot disagree about a reading.
+                item {
+                    ThreeDStatsInline(
+                        snapshot = threeDSnapshot,
+                        reduced = threeDReduced || !animationsEnabled,
+                        modifier = padded.animateItem(),
+                    )
                 }
             } else {
                 item {

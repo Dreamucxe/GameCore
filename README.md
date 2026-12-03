@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 5.14.0" src="https://img.shields.io/badge/version-5.14.0-7C5CFF?style=flat-square">
+  <img alt="Version 5.15.0" src="https://img.shields.io/badge/version-5.15.0-7C5CFF?style=flat-square">
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="No root required" src="https://img.shields.io/badge/No%20root-required-2EA043?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/No%20telemetry-offline-FF8FB1?style=flat-square">
@@ -18,7 +18,7 @@
 <p align="center"><sub><strong>No root</strong> · <strong>No account</strong> · <strong>No backend</strong> · <strong>No analytics</strong> · <strong>Sideload only</strong></sub></p>
 
 <p align="center">
-  <a href="#whats-new-in-5140">What's new in 5.14.0</a> ·
+  <a href="#whats-new-in-5150">What's new in 5.15.0</a> ·
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#install">Install</a> ·
@@ -31,6 +31,22 @@
 
 > [!IMPORTANT]
 > **The rule:** if GameCore cannot measure it, it says so. A missing reading is shown as *unavailable*, with the reason — never as a zero, an estimate, or a green checkmark.
+
+## What's new in 5.15.0
+
+**Released 2 December 2026.** Home's hardware readings become instruments whose shape carries the
+value, drawn by the same code as the full 3D Stats layout.
+
+| Change | What it does |
+| :--- | :--- |
+| **3D instruments on Home** | Live performance draws the CPU's cores and clusters, the memory banks, the battery, a thermometer and the refresh panel instead of the flat tiles. Each reading is carried by the object's fill, height or needle, so the dashboard reads at a glance. |
+| **One implementation, two places** | Home embeds the same module composables and `threeDStatsOf` mapping as the full 3D Stats layout. There is no second sampler and no second interpretation of a snapshot: both read the monitor Home already collects, only while the screen is visible. |
+| **The existing switch is the off switch** | Settings → **3D Home stat designs** restores the original rectangular cards and flat icons. It is on by default, and the Device card and plugin dashboard widgets are unaffected. |
+| **Reduced effects** | A Settings switch keeps the instrument shapes but stops their pulse, scrolling wave and glow. Low-RAM devices turn it on automatically, and the app-wide Animations switch still wins. A sensor this device does not expose says N/A, never zero. |
+
+> [!NOTE]
+> Details in the Live performance header still opens the full Performance screen; Home no longer
+> leaves for a separate 3D Stats screen to show the same readings.
 
 ## What's new in 5.14.0
 
@@ -84,7 +100,7 @@ No behaviour changed in the 5.13.0 features themselves.
 
 | | |
 | :--- | :--- |
-| **Latest release** | 5.14.0 · 1 December 2026 |
+| **Latest release** | 5.15.0 · 2 December 2026 |
 | **Platform** | Android 8.0+ (API 26) · `arm64-v8a` / `armeabi-v7a` |
 | **Built with** | Kotlin 2.0.21 · Jetpack Compose · Material 3 · Hilt · Room + SQLCipher |
 | **Codebase** | 1,152 Kotlin source files · roughly 293,000 lines (app, SDK, Studio) |

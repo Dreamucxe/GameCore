@@ -146,14 +146,25 @@ data class AppSettings(
     val showBuiltInHomeStats: Boolean = true,
 
     /**
-     * Replace the live metric cards on Home with unique, readable 3D instruments.
+     * Replace Home's live metric cards with the 3D instrument panel.
      *
-     * When on, each tile shows a distinctive 3D shape: a battery for battery level, a processor
-     * die for CPU, a thermostat bulb for temperature, memory modules for RAM and a display panel
-     * for refresh rate. The entire tile becomes that object; it is not an icon inside the old card.
-     * On by default; switching it off restores the original rectangular cards and Material icons.
+     * When on, the Live performance section draws the CPU's cores, the memory banks, the battery, a
+     * thermometer and the refresh panel as hardware whose shape carries the reading — the same modules
+     * and mapping as the full 3D Stats layout. On by default; switching it off restores the original
+     * rectangular cards and Material icons.
      */
     val show3DHomeStats: Boolean = true,
+
+    /**
+     * Forces the 3D instruments' static rendering on Home and the 3D Stats layout: no pulse, no
+     * scrolling wave, no wide glow passes.
+     *
+     * Low-RAM devices turn this on automatically, so the screen degrades before it drops frames. The
+     * switch exists for a user whose device the platform does not flag but who would still rather have
+     * the shapes than the motion. It is scoped to that one screen; the rest of the app follows
+     * [animations].
+     */
+    val reducedEffects: Boolean = false,
 
     /**
      * Whether the app animates, and whether it defers to the system's animator scale (§2 motion).

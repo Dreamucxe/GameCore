@@ -975,8 +975,16 @@ private fun AppearanceCard(
             checked = state.settings.show3DHomeStats,
             enabled = state.settings.showBuiltInHomeStats,
             onCheckedChange = { enabled -> onEdit { it.copy(show3DHomeStats = enabled) } },
-            description = "Replaces each whole stat card with its own readable hardware shape. Switch " +
-                "this off to restore the original rectangular cards and flat icons.",
+            description = "Draws Home's CPU, RAM, battery, temperature and refresh-rate readings as the " +
+                "full 3D instrument panel. Switch this off to restore the original rectangular cards " +
+                "and flat icons.",
+        )
+        SwitchRow(
+            title = "Reduced effects",
+            checked = state.settings.reducedEffects,
+            onCheckedChange = { enabled -> onEdit { it.copy(reducedEffects = enabled) } },
+            description = "Keeps the 3D instrument shapes on Home and the 3D Stats screen but stops " +
+                "their pulse, scrolling wave and glow. Low-RAM devices switch this on automatically.",
         )
         RowDivider()
         SwitchRow(

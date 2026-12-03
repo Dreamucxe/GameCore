@@ -119,7 +119,7 @@ class HomeViewModel @Inject constructor(
      *
      * [LocalState]'s defaults are the defaults of a fresh install, and the collector below corrects
      * them as soon as the preference flow emits. That is one frame too late for
-     * [LocalState.show3DHomeStats]: a user who turned the 3D instruments off would see the 3D pair
+     * [LocalState.show3DHomeStats]: a user who turned the 3D instruments off would see the 3D panel
      * drawn and then swapped for the 2D cards on every launch. The store seeds its settings flow
      * synchronously, so reading it here costs the same read the collector would do a moment later and
      * removes the flash at its source — the startup cover then only has to hide the genuinely slow

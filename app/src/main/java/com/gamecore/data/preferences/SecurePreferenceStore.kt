@@ -282,6 +282,7 @@ class SecurePreferenceStore @Inject constructor(
                 defaults.showBuiltInHomeStats,
             ),
             show3DHomeStats = p.getBoolean(KEY_SHOW_3D_HOME_STATS, defaults.show3DHomeStats),
+            reducedEffects = p.getBoolean(KEY_REDUCED_EFFECTS, defaults.reducedEffects),
             animations = enumOrDefault(
                 p.getString(KEY_ANIMATIONS, null),
                 AnimationsMode.entries,
@@ -434,6 +435,7 @@ class SecurePreferenceStore @Inject constructor(
             putBoolean(KEY_COMPACT_DENSITY, value.compactDensity)
             putBoolean(KEY_SHOW_BUILTIN_HOME_STATS, value.showBuiltInHomeStats)
             putBoolean(KEY_SHOW_3D_HOME_STATS, value.show3DHomeStats)
+            putBoolean(KEY_REDUCED_EFFECTS, value.reducedEffects)
             putString(KEY_ANIMATIONS, value.animations.name)
             putString(KEY_STARTUP_ANIMATION, value.startupAnimation.name)
             putBoolean(KEY_HAPTICS, value.hapticsEnabled)
@@ -1295,6 +1297,7 @@ class SecurePreferenceStore @Inject constructor(
         const val KEY_COMPACT_DENSITY = "compact_density"
         const val KEY_SHOW_BUILTIN_HOME_STATS = "show_builtin_home_stats"
         const val KEY_SHOW_3D_HOME_STATS = "show_3d_home_stats"
+        const val KEY_REDUCED_EFFECTS = "reduced_effects"
         const val KEY_ANIMATIONS = "animations_mode"
         const val KEY_STARTUP_ANIMATION = "startup_animation_style"
         const val KEY_HAPTICS = "haptics_enabled"
