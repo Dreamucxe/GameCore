@@ -33,10 +33,10 @@ so it only ever goes up.
 
 ### Current baseline
 
-This tree is **GameCore 5.1**, `versionCode` **60**, signed with the real
+This tree is **GameCore 5.15.1**, `versionCode` **78**, signed with the real
 GameCore certificate. The next release starts here and bumps above `versionCode`
-**60**; nothing is built against the older 3.x line any more. The working copy
-lives at `/root/GameCore-4.0`.
+**78**; nothing is built against the older 3.x line any more. The working copy
+lives at `/root/GameCore`.
 
 The tree also ships **GameCore Plugin Maker 1.1.0**, a separate app
 (`com.gamecore.pluginmaker`, `versionCode` 2) signed with the same certificate.
@@ -51,10 +51,10 @@ sidecars — see section 5.
 
 ```bash
 source /root/android-env.sh
-cd /root/GameCore-4.0
+cd /root/GameCore
 ./gradlew :gamecore-plugin-sdk:test --no-daemon
-./gradlew :plugin-studio:testDebugUnitTest :plugin-maker:testDebugUnitTest --no-daemon
-./gradlew :app:testDebugUnitTest --no-daemon
+./gradlew :plugin-studio:testReleaseUnitTest :plugin-maker:testReleaseUnitTest --no-daemon
+./gradlew :app:testReleaseUnitTest --no-daemon
 ./gradlew :app:assembleRelease :plugin-maker:assembleRelease --no-daemon
 ```
 
@@ -109,7 +109,7 @@ tree that produced it and Download's root never fills up with loose files:
 ```
 
 ```bash
-cd /root/GameCore-4.0
+cd /root/GameCore
 tools/archive-release.sh <version-label> [path-to-apk]
 ```
 

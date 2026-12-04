@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
@@ -503,8 +504,27 @@ fun HomeScreen(
                     subtitle = "Straight from this device, while this screen is open.",
                     modifier = padded,
                     action = {
-                        TextButton(onClick = { onNavigate(Destination.Performance) }) {
-                            Text("Details")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // The inline panel is the same grid the full-screen route draws. The
+                            // expand control is the way to that layout now that Details opens
+                            // Performance again; it is shown only while the 3D panel is the one
+                            // Home is actually drawing.
+                            if (state.show3DHomeStats) {
+                                IconButton(
+                                    onClick = { onNavigate(Destination.ThreeDStats) },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.OpenInFull,
+                                        contentDescription = "Open full 3D stats",
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { onNavigate(Destination.Performance) }) {
+                                Text("Details")
+                            }
                         }
                     },
                 )

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 5.15.0" src="https://img.shields.io/badge/version-5.15.0-7C5CFF?style=flat-square">
+  <img alt="Version 5.15.1" src="https://img.shields.io/badge/version-5.15.1-7C5CFF?style=flat-square">
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="No root required" src="https://img.shields.io/badge/No%20root-required-2EA043?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/No%20telemetry-offline-FF8FB1?style=flat-square">
@@ -18,7 +18,7 @@
 <p align="center"><sub><strong>No root</strong> · <strong>No account</strong> · <strong>No backend</strong> · <strong>No analytics</strong> · <strong>Sideload only</strong></sub></p>
 
 <p align="center">
-  <a href="#whats-new-in-5150">What's new in 5.15.0</a> ·
+  <a href="#whats-new-in-5151">What's new in 5.15.1</a> ·
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#install">Install</a> ·
@@ -31,6 +31,19 @@
 
 > [!IMPORTANT]
 > **The rule:** if GameCore cannot measure it, it says so. A missing reading is shown as *unavailable*, with the reason — never as a zero, an estimate, or a green checkmark.
+
+## What's new in 5.15.1
+
+**Released 4 December 2026.** The full 3D Stats layout is reachable again, and the documentation
+matches the build.
+
+| Change | What it does |
+| :--- | :--- |
+| **Expand from Home** | The Live performance header now has an expand control that opens the same instrument panel full-screen. Its Performance and Graphs tabs lead to the existing Performance screen; Details still opens Performance directly. |
+| **Searchable** | “3D Stats” is in the global search index, so the screen can be found by name, “instrument”, “cores” or any of the readings it draws. |
+| **Docs corrected** | The feature guide now names 5.15 rather than 5.1, the plugin status page is marked as the historical 3.8 snapshot it is, and the test counts below match the release run. |
+
+No reading, sampling interval or reduced-effects rule changed.
 
 ## What's new in 5.15.0
 
@@ -45,8 +58,8 @@ value, drawn by the same code as the full 3D Stats layout.
 | **Reduced effects** | A Settings switch keeps the instrument shapes but stops their pulse, scrolling wave and glow. Low-RAM devices turn it on automatically, and the app-wide Animations switch still wins. A sensor this device does not expose says N/A, never zero. |
 
 > [!NOTE]
-> Details in the Live performance header still opens the full Performance screen; Home no longer
-> leaves for a separate 3D Stats screen to show the same readings.
+> Details in the Live performance header opens the full Performance screen. The expand control
+> added in 5.15.1 opens the full-screen 3D Stats layout, which draws the same readings.
 
 ## What's new in 5.14.0
 
@@ -100,11 +113,11 @@ No behaviour changed in the 5.13.0 features themselves.
 
 | | |
 | :--- | :--- |
-| **Latest release** | 5.15.0 · 2 December 2026 |
+| **Latest release** | 5.15.1 · 4 December 2026 |
 | **Platform** | Android 8.0+ (API 26) · `arm64-v8a` / `armeabi-v7a` |
 | **Built with** | Kotlin 2.0.21 · Jetpack Compose · Material 3 · Hilt · Room + SQLCipher |
 | **Codebase** | 1,152 Kotlin source files · roughly 293,000 lines (app, SDK, Studio) |
-| **Tests** | 319 JVM test classes · 3,500+ tests · no emulator required |
+| **Tests** | 291 JVM test classes · 3,368 tests · no emulator required |
 | **Plugins** | 761 curated packages, 748 themes · 268 bundled, 254 themes |
 | **Network** | One optional, payload-free TCP latency probe · no backend |
 | **License** | MIT |
@@ -1046,8 +1059,8 @@ signing key is not blocked — but an unsigned APK will not install on a device.
 
 The unit tests are deliberately written against the pure, Android-free seams: the geometry,
 the formatters, the sanitizer, the command builder, the aggregators, the state reducers, the
-per-session latency fold, and every word the shareable card is allowed to print. 319 test
-classes, 3,594 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
+per-session latency fold, and every word the shareable card is allowed to print. 291 test
+classes, 3,368 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
 
 ---
 

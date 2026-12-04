@@ -184,6 +184,13 @@ object SearchIndex {
             category = SearchCategory.PERFORMANCE,
         ))
         add(SearchEntry(
+            title = "3D Stats",
+            description = "The full-screen instrument panel: CPU cores, memory, battery, temperature and refresh rate drawn as hardware whose shape carries the reading.",
+            keywords = listOf("3d", "stats", "instrument", "panel", "cpu", "gpu", "ram", "memory", "battery", "temperature", "refresh rate", "cores", "sensors"),
+            route = Destination.ThreeDStats.route,
+            category = SearchCategory.PERFORMANCE,
+        ))
+        add(SearchEntry(
             title = "Performance Intelligence",
             description = "Offline device analysis, evidence-backed recommendations, real benchmark captures and local learning.",
             keywords = listOf("intelligence", "recommendation", "benchmark", "goal", "learning", "comparison", "device report", "optimization"),

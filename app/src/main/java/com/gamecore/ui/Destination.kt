@@ -101,8 +101,9 @@ sealed interface Destination {
 
     /**
      * The full-screen 3D Stats layout: CPU, RAM, battery, thermal and refresh rate drawn as hardware
-     * whose shape carries the reading. Home embeds the same module grid directly, so this route is no
-     * longer the way the panel is reached; it remains an internal destination for the full layout.
+     * whose shape carries the reading. Home embeds the same module grid directly and reaches this
+     * layout through the expand control in its Live performance header, so the route stays out of the
+     * bottom bar while remaining a real, searchable destination.
      */
     data object ThreeDStats : Destination {
         override val route = "three_d_stats"

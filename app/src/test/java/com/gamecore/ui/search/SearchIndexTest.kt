@@ -52,6 +52,7 @@ class SearchIndexTest {
         val expected = listOf(
             Destination.Hud.route,
             Destination.Performance.route,
+            Destination.ThreeDStats.route,
             Destination.Crosshair.route,
             Destination.Scout.route,
             Destination.Hunt.route,
@@ -91,6 +92,18 @@ class SearchIndexTest {
         expected.forEach { route ->
             assertTrue("Route $route missing from index", routes.contains(route))
         }
+    }
+
+    @Test
+    fun `the full-screen 3D Stats route is covered`() {
+        // The route was registered but unreachable in 5.15.0, so it was also absent from the index.
+        // Home's expand control now opens it; a missing entry here would make the screen reachable by
+        // tap but invisible to search.
+        val routes = SearchIndex.entries.map { it.route }.toSet()
+        assertTrue(
+            "3D Stats route missing from index",
+            routes.contains(Destination.ThreeDStats.route),
+        )
     }
 
     @Test

@@ -1,5 +1,10 @@
 # GameCore Plugin Platform — build status
 
+> **Historical snapshot.** This page records the platform as it stood at version 3.8 on the
+> `plugins-base` branch. The Shizuku Action Broker and the automation rules engine have since been
+> wired through `PluginAutomationModule`, so the “no caller” rows below describe that branch, not the
+> current build. See the code and [`PLUGIN_SEAMS.md`](PLUGIN_SEAMS.md) for the live state.
+
 Branch: `plugins-base` · shipping version **3.8 / versionCode 28**
 
 ## The one distinction this document exists to make

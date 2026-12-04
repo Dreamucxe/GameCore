@@ -35,6 +35,24 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 78,
+            versionName = "5.15.1",
+            date = "2026-12-04",
+            features = listOf(
+                FeatureNote(
+                    "Full-screen 3D Stats",
+                    "The Live performance header on Home now has an expand control that opens the " +
+                        "same instrument panel full-screen, with the existing Performance and Graphs " +
+                        "tabs. Details still opens the Performance screen directly.",
+                ),
+                FeatureNote(
+                    "Searchable",
+                    "3D Stats is in the global search index, so the screen can be found by name, " +
+                        "\"instrument\", \"cores\" or any of the readings it draws.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 77,
             versionName = "5.15.0",
             date = "2026-12-02",
