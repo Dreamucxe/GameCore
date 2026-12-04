@@ -37,6 +37,7 @@ import com.gamecore.core.permissions.GamePermission
 import com.gamecore.ui.components.ActionRow
 import com.gamecore.ui.components.NoteBanner
 import com.gamecore.ui.components.OnResume
+import com.gamecore.core.i18n.LocalStrings
 import com.gamecore.ui.components.RowDivider
 import com.gamecore.ui.components.ScreenBottomPadding
 import com.gamecore.ui.components.ScreenHeader
@@ -62,6 +63,7 @@ fun PermissionsScreen(
     viewModel: PermissionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
     val context = LocalContext.current
     val padded = Modifier.padding(horizontal = ScreenPadding)
 
@@ -84,7 +86,7 @@ fun PermissionsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            ScreenHeader(title = "Permissions", subtitle = state.summary, onBack = onBack)
+            ScreenHeader(title = strings.permissionsTitle, subtitle = state.summary, onBack = onBack)
         }
 
         state.message?.let { message ->
@@ -95,7 +97,7 @@ fun PermissionsScreen(
                     icon = Icons.Filled.Info,
                     modifier = padded,
                     action = {
-                        TextButton(onClick = viewModel::dismissMessage) { Text("OK") }
+                        TextButton(onClick = viewModel::dismissMessage) { Text(strings.ok) }
                     },
                 )
             }
@@ -103,7 +105,7 @@ fun PermissionsScreen(
 
         item {
             NoteBanner(
-                text = INTRODUCTION,
+                text = strings.permissionsIntroduction,
                 tone = Tone.Muted,
                 icon = Icons.Filled.Shield,
                 modifier = padded,
@@ -113,13 +115,13 @@ fun PermissionsScreen(
         if (state.needsBatteryExemption) {
             item {
                 NoteBanner(
-                    text = DOZE_EXPLANATION,
+                    text = strings.permissionsDozeExplanation,
                     tone = Tone.Warning,
                     icon = Icons.Filled.BatterySaver,
                     modifier = padded,
                     action = {
                         TextButton(onClick = { launch(viewModel.batteryExemptionIntent()) }) {
-                            Text("Allow")
+                            Text(strings.permissionsAllow)
                         }
                     },
                 )
@@ -140,7 +142,7 @@ fun PermissionsScreen(
 
         item {
             NoteBanner(
-                text = CLOSING_NOTE,
+                text = strings.permissionsClosingNote,
                 tone = Tone.Muted,
                 icon = Icons.Filled.Info,
                 modifier = padded,
@@ -166,27 +168,31 @@ private fun PermissionCard(
     modifier: Modifier = Modifier,
 ) {
     val permission = row.permission
+    val strings = LocalStrings.current
+    val permissionId = permission.name.lowercase()
     SectionCard(
-        title = permission.title,
+        title = strings.permissionTitle(permissionId),
         modifier = modifier,
-        subtitle = permission.kind.label,
+        subtitle = strings.permissionsKind(permission.kind.name.lowercase()),
         icon = iconFor(permission),
         action = {
             when {
-                row.unavailableReason != null -> StatusChip("Not applicable", Tone.Muted)
-                row.isGranted -> StatusChip("Granted", Tone.Good, Icons.Filled.Check)
-                else -> StatusChip("Not granted", Tone.Warning)
+                row.unavailableReason != null -> {
+                    StatusChip(strings.permissionsNotApplicable, Tone.Muted)
+                }
+                row.isGranted -> StatusChip(strings.permissionsGranted, Tone.Good, Icons.Filled.Check)
+                else -> StatusChip(strings.permissionsNotGranted, Tone.Warning)
             }
         },
     ) {
         Text(
-            text = permission.why,
+            text = strings.permissionWhy(permissionId),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         RowDivider()
         Text(
-            text = row.unavailableReason ?: permission.whatBreaks,
+            text = row.unavailableReason ?: strings.permissionWhatBreaks(permissionId),
             style = MaterialTheme.typography.bodySmall,
             color = if (row.isGranted || row.unavailableReason != null) {
                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -197,9 +203,9 @@ private fun PermissionCard(
         if (row.isActionable) {
             ActionRow {
                 if (row.canRequestDialog && !dialogRefused) {
-                    Button(onClick = onRequestDialog) { Text("Allow") }
+                    Button(onClick = onRequestDialog) { Text(strings.permissionsAllow) }
                 } else {
-                    Button(onClick = onOpen) { Text("Open the setting") }
+                    Button(onClick = onOpen) { Text(strings.permissionsOpenSetting) }
                 }
             }
         }
@@ -219,20 +225,3 @@ private fun iconFor(permission: GamePermission): ImageVector = when (permission)
     // one thing, which is exactly the confusion the catalogue wording is trying to avoid.
     GamePermission.NOTIFICATION_LISTENER -> Icons.Filled.MusicNote
 }
-
-private const val INTRODUCTION =
-    "GameCore asks for nothing it does not use, and every one of these is granted by Android rather than " +
-        "by this screen — the buttons open the page that owns the decision. Refusing any of them leaves the " +
-        "rest of the app working; the card says what stops working."
-
-private const val DOZE_EXPLANATION =
-    "You have switched on something that keeps running while the screen is off. Android's battery " +
-        "optimisation stops background work after a few minutes, which ends a recording mid-session and " +
-        "leaves the graph short rather than telling you it was cut off. Exempting GameCore prevents that. " +
-        "It is the one permission here that costs battery by itself, and nothing else on this screen needs it."
-
-private const val CLOSING_NOTE =
-    "GameCore does not root the device and does not need it to. Two things on this list have no permission " +
-        "at all: reading per-app CPU on newer Android and setting a refresh rate the display driver refuses. " +
-        "Those need the elevated shell on the Shizuku screen, and where even that fails the screen for it " +
-        "says so rather than reporting a change that did not happen."

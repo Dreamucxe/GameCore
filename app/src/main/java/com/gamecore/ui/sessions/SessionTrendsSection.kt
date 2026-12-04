@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gamecore.core.common.Formatters
+import com.gamecore.core.i18n.LocalStrings
 import com.gamecore.core.model.SessionTrendAggregate
 import com.gamecore.core.model.SessionTrendMetric
 import com.gamecore.core.model.SessionTrendPoint
@@ -104,11 +105,11 @@ fun SessionTrendsSection(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     Column(modifier = modifier.fillMaxWidth()) {
         SectionLabel(
-            text = "Trends",
-            subtitle = "Game sessions only. Each range is compared with the same number of days before " +
-                "it; today is included as far as it has been recorded.",
+            text = strings.sessionsTrendsTitle,
+            subtitle = strings.sessionsTrendsSubtitle,
         )
         Spacer(modifier = Modifier.height(10.dp))
         TrendControls(state = state, onRange = onRange, onPackage = onPackage)
@@ -120,7 +121,7 @@ fun SessionTrendsSection(
                 text = error,
                 tone = Tone.Warning,
                 icon = Icons.Filled.Info,
-                action = { TextButton(onClick = onRetry) { Text("Retry") } },
+                action = { TextButton(onClick = onRetry) { Text(strings.sessionsTrendsRetry) } },
             )
             if (report != null) Spacer(modifier = Modifier.height(Spacing.md))
         }
@@ -129,7 +130,8 @@ fun SessionTrendsSection(
             report == null -> Unit
             !report.hasData -> TrendEmptyCard(
                 report = report,
-                label = state.trendFilterLabel,
+                label = state.trendPackage?.let { state.trendFilterLabel } ?: strings.sessionsAllGames,
+                isAllGames = state.trendPackage == null,
                 onRange = onRange,
                 onPackage = onPackage,
             )
@@ -165,9 +167,10 @@ private fun TrendControls(
     onRange: (SessionTrendRange) -> Unit,
     onPackage: (String?) -> Unit,
 ) {
+    val strings = LocalStrings.current
     PlainCard(contentPadding = Spacing.md) {
         Text(
-            text = "Range",
+            text = strings.sessionsTrendsRange,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -176,7 +179,7 @@ private fun TrendControls(
             options = SessionTrendRange.entries,
             selected = state.trendRange,
             onSelect = onRange,
-            label = { it.label },
+            label = { strings.sessionsTrendsRangeOption(it.name.lowercase()) },
             perRow = 3,
         )
         Spacer(modifier = Modifier.height(Spacing.md))
@@ -185,7 +188,7 @@ private fun TrendControls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Game",
+                text = strings.sessionsTrendsGame,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -206,6 +209,7 @@ private fun TrendGameMenu(
     onPackage: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         OutlinedButton(
@@ -213,7 +217,7 @@ private fun TrendGameMenu(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(
-                text = state.trendFilterLabel,
+                text = state.trendPackage?.let { state.trendFilterLabel } ?: strings.sessionsAllGames,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -226,7 +230,7 @@ private fun TrendGameMenu(
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("All games") },
+                text = { Text(strings.sessionsAllGames) },
                 onClick = {
                     expanded = false
                     onPackage(null)
@@ -249,9 +253,10 @@ private fun TrendGameMenu(
 
 @Composable
 private fun TrendLoadingCard() {
+    val strings = LocalStrings.current
     PlainCard {
         Text(
-            text = "Reading session history…",
+            text = strings.sessionsTrendsLoading,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -268,41 +273,51 @@ private fun TrendLoadingCard() {
 private fun TrendEmptyCard(
     report: SessionTrendReport,
     label: String,
+    isAllGames: Boolean,
     onRange: (SessionTrendRange) -> Unit,
     onPackage: (String?) -> Unit,
 ) {
+    val strings = LocalStrings.current
     val nextRange = when (report.range) {
         SessionTrendRange.WEEK -> SessionTrendRange.MONTH
         SessionTrendRange.MONTH -> SessionTrendRange.QUARTER
         SessionTrendRange.QUARTER -> null
     }
     SectionCard(
-        title = "No sessions in this range",
-        subtitle = "Nothing was recorded for $label in the last ${report.range.days} days.",
+        title = strings.sessionsTrendsEmptyTitle,
+        subtitle = strings.sessionsTrendsEmptySubtitle(label, report.range.days),
         icon = Icons.Filled.History,
     ) {
         Text(
             text = if (report.previous.sessionCount > 0) {
-                "The previous ${report.range.days} days hold " +
-                    Formatters.count(report.previous.sessionCount, "session") +
-                    ". A wider range includes them."
+                strings.sessionsTrendsPreviousSome(
+                    report.range.days,
+                    Formatters.count(
+                        report.previous.sessionCount,
+                        strings.countSession,
+                        strings.countSessions,
+                    ),
+                )
             } else {
-                "The previous ${report.range.days} days are empty too. Play a tracked game and the " +
-                    "figures will appear here."
+                strings.sessionsTrendsPreviousNone(report.range.days)
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (nextRange != null || label != "All games") {
+        if (nextRange != null || !isAllGames) {
             Spacer(modifier = Modifier.height(Spacing.sm))
             ActionRow {
                 if (nextRange != null) {
                     Button(onClick = { onRange(nextRange) }) {
-                        Text("Show ${nextRange.label}")
+                        Text(
+                            strings.sessionsTrendsShowRange(
+                                strings.sessionsTrendsRangeOption(nextRange.name.lowercase()),
+                            ),
+                        )
                     }
                 }
-                if (label != "All games") {
-                    TextButton(onClick = { onPackage(null) }) { Text("All games") }
+                if (!isAllGames) {
+                    TextButton(onClick = { onPackage(null) }) { Text(strings.sessionsAllGames) }
                 }
             }
         }
@@ -320,10 +335,12 @@ private fun TrendEmptyCard(
  */
 @Composable
 private fun ConditionsBanner(report: SessionTrendReport) {
+    val strings = LocalStrings.current
     NoteBanner(
-        text = "Conditions changed since the previous ${report.range.days} days: " +
-            report.conditionChanges.joinToString(", ") +
-            ". The deltas below may reflect the device or how you played, not the game.",
+        text = strings.sessionsTrendsConditions(
+            report.range.days,
+            report.conditionChanges.joinToString(", "),
+        ),
         tone = Tone.Warning,
         icon = Icons.Filled.Info,
     )
@@ -363,6 +380,7 @@ private fun TrendMetricTile(
     summary: SessionTrendSummary,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     val tone = when {
         summary.isImprovement == true -> Tone.Good
         summary.isImprovement == false -> Tone.Warning
@@ -376,7 +394,8 @@ private fun TrendMetricTile(
         fillHeight = true,
     ) {
         Text(
-            text = summary.metric.label.uppercase(Locale.US),
+            text = strings.sessionsTrendsMetric(summary.metric.name.lowercase())
+                .uppercase(Locale.getDefault()),
             style = StatLabelStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
@@ -421,10 +440,9 @@ private fun TrendMetricTile(
  */
 @Composable
 private fun FrameConsistencyNote() {
+    val strings = LocalStrings.current
     NoteBanner(
-        text = "1% lows and frame-time jank are not shown. A session stores a window-average frame rate, " +
-            "not per-frame times, so neither figure can be calculated from this history without changing " +
-            "what the recorder collects.",
+        text = strings.sessionsTrendsFrameNote,
         tone = Tone.Muted,
         icon = Icons.Filled.Info,
     )
@@ -439,24 +457,29 @@ private fun FrameConsistencyNote() {
  */
 @Composable
 private fun BestWorstCard(report: SessionTrendReport) {
+    val strings = LocalStrings.current
     SectionCard(
-        title = "Best and worst session",
-        subtitle = "By average frame rate in this range, among sessions that recorded one.",
+        title = strings.sessionsTrendsBestWorstTitle,
+        subtitle = strings.sessionsTrendsBestWorstSubtitle,
         icon = Icons.Filled.TrackChanges,
     ) {
         val best = report.best
         val worst = report.worst
         when {
             best == null || worst == null -> NoteBanner(
-                text = "No session in this range recorded a frame rate, so there is nothing to rank.",
+                text = strings.sessionsTrendsNoFrameRate,
                 tone = Tone.Muted,
                 icon = Icons.Filled.Info,
             )
-            best.id == worst.id -> ExtremeRow(label = "Only session", session = best, tone = Tone.Neutral)
+            best.id == worst.id -> ExtremeRow(
+                label = strings.sessionsTrendsOnlySession,
+                session = best,
+                tone = Tone.Neutral,
+            )
             else -> {
-                ExtremeRow(label = "Best", session = best, tone = Tone.Good)
+                ExtremeRow(label = strings.sessionsTrendsBest, session = best, tone = Tone.Good)
                 RowDivider()
-                ExtremeRow(label = "Worst", session = worst, tone = Tone.Neutral)
+                ExtremeRow(label = strings.sessionsTrendsWorst, session = worst, tone = Tone.Neutral)
             }
         }
     }
@@ -506,28 +529,29 @@ private fun DailyTrendCard(
     onMetric: (SessionTrendMetric) -> Unit,
     onShowTable: (Boolean) -> Unit,
 ) {
+    val strings = LocalStrings.current
     SectionCard(
-        title = "Daily trend",
-        subtitle = "One entry per local day, oldest on the left.",
+        title = strings.sessionsTrendsDailyTitle,
+        subtitle = strings.sessionsTrendsDailySubtitle,
         icon = Icons.Filled.Insights,
     ) {
         ChoiceRow(
             options = SessionTrendMetric.entries,
             selected = metric,
             onSelect = onMetric,
-            label = { it.shortLabel },
+            label = { strings.sessionsTrendsMetricShort(it.name.lowercase()) },
             perRow = 4,
         )
         Spacer(modifier = Modifier.height(Spacing.sm))
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChoiceChip(
-                text = "Chart",
+                text = strings.sessionsTrendsChart,
                 isSelected = !showTable,
                 onClick = { onShowTable(false) },
                 modifier = Modifier.weight(1f),
             )
             ChoiceChip(
-                text = "Table",
+                text = strings.sessionsTrendsTable,
                 isSelected = showTable,
                 onClick = { onShowTable(true) },
                 modifier = Modifier.weight(1f),
@@ -548,6 +572,7 @@ private fun TrendChartArea(
     report: SessionTrendReport,
     metric: SessionTrendMetric,
 ) {
+    val strings = LocalStrings.current
     val points = report.series(metric)
     val known = points.mapNotNull { it.value }
     if (known.isEmpty()) {
@@ -604,13 +629,11 @@ private fun TrendChartArea(
     Spacer(modifier = Modifier.height(6.dp))
     Text(
         text = if (metric == SessionTrendMetric.PLAY_TIME) {
-            "Bars show total play time on each local day. A day with no session is a zero-height bar, " +
-                "not a missing reading."
+            strings.sessionsTrendsPlayTimeNote
         } else if (metric == SessionTrendMetric.TEMPERATURE) {
-            "The vertical scale starts near the recorded readings rather than at zero, so the shape " +
-                "shows the movement between them. Days without a reading are gaps, not zeroes."
+            strings.sessionsTrendsTemperatureNote
         } else {
-            "Days without a reading are gaps, not zeroes. The table has the same figures day by day."
+            strings.sessionsTrendsGenericNote
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -732,23 +755,33 @@ private fun TrendTable(
     report: SessionTrendReport,
     metric: SessionTrendMetric,
 ) {
+    val strings = LocalStrings.current
     val points = report.series(metric)
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            TableHeader("Day", Modifier.weight(1.4f))
-            TableHeader("Sessions", Modifier.weight(0.8f), TextAlign.Center)
-            TableHeader(metric.shortLabel, Modifier.weight(1f), TextAlign.End)
+            TableHeader(strings.sessionsTrendsDay, Modifier.weight(1.4f))
+            TableHeader(strings.sessionsTrendsSessionsHeader, Modifier.weight(0.8f), TextAlign.Center)
+            TableHeader(
+                strings.sessionsTrendsMetricShort(metric.name.lowercase()),
+                Modifier.weight(1f),
+                TextAlign.End,
+            )
         }
         RowDivider()
         points.forEach { point ->
-            val reading = SessionTrends.pointText(metric, point) ?: "Not measured"
+            val reading = SessionTrends.pointText(metric, point) ?: strings.sessionsTrendsNotMeasured
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clearAndSetSemantics {
                         contentDescription =
-                            "${tableDate(point.date)}, ${Formatters.count(point.sessionCount, "session")}, " +
-                                "${metric.label}: $reading"
+                            "${tableDate(point.date)}, " +
+                                Formatters.count(
+                                    point.sessionCount,
+                                    strings.countSession,
+                                    strings.countSessions,
+                                ) +
+                                ", ${strings.sessionsTrendsMetric(metric.name.lowercase())}: $reading"
                     }
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -777,8 +810,7 @@ private fun TrendTable(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Days with no reading are shown as —, not zero. Play time is a real total, so an " +
-                "empty day is 0m.",
+            text = strings.sessionsTrendsTableNote,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

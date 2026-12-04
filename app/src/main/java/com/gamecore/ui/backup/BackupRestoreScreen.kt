@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gamecore.core.common.Formatters
+import com.gamecore.core.i18n.LocalStrings
+import com.gamecore.core.i18n.Strings
 import com.gamecore.data.repository.BackupPolicy
 import com.gamecore.data.repository.BackupPreview
 import com.gamecore.data.repository.RetentionStatus
@@ -67,6 +69,7 @@ fun BackupRestoreScreen(
     viewModel: BackupRestoreViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
     val context = LocalContext.current
     val padded = Modifier.padding(horizontal = ScreenPadding)
     var confirmReplace by remember { mutableStateOf(false) }
@@ -98,14 +101,14 @@ fun BackupRestoreScreen(
     ) {
         item {
             ScreenHeader(
-                title = "Backup & restore",
-                subtitle = "Save your setup and history to a file, or bring them back",
+                title = strings.backupTitle,
+                subtitle = strings.backupSubtitle,
                 onBack = onBack,
             )
         }
         item {
             PlainCard(modifier = padded) {
-                Text(text = WHAT_A_BACKUP_IS, style = MaterialTheme.typography.bodyMedium)
+                Text(text = strings.backupWhatIs, style = MaterialTheme.typography.bodyMedium)
             }
         }
         item {
@@ -144,9 +147,9 @@ fun BackupRestoreScreen(
     // comes after the pick, because it is about the file.
     if (confirmReplace) {
         ConfirmDialog(
-            title = "Let the file win?",
-            message = REPLACE_WARNING,
-            confirmLabel = "Choose a file",
+            title = strings.backupLetFileWin,
+            message = strings.backupReplaceWarning,
+            confirmLabel = strings.backupChooseFile,
             onConfirm = {
                 confirmReplace = false
                 openFile(BackupPolicy.REPLACE)
@@ -158,9 +161,9 @@ fun BackupRestoreScreen(
     val preview = state.preview
     if (preview != null) {
         ConfirmDialog(
-            title = "This file contains",
-            message = previewMessage(preview, pendingPolicy),
-            confirmLabel = "Restore",
+            title = strings.backupFileContains,
+            message = previewMessage(preview, pendingPolicy, strings),
+            confirmLabel = strings.backupRestore,
             onConfirm = viewModel::confirmRestore,
             onDismiss = viewModel::dismissPreview,
             isDestructive = pendingPolicy == BackupPolicy.REPLACE,
@@ -182,15 +185,15 @@ private fun BackUpCard(
     onExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SectionCard(title = "Back up", modifier = modifier) {
+    val strings = LocalStrings.current
+    SectionCard(title = strings.backupBackUp, modifier = modifier) {
         Text(
-            text = "Writes one file with everything above, then opens the share sheet so you can keep it in " +
-                "Files, a cloud drive or send it to another device.",
+            text = strings.backupBackUpDescription,
             style = MaterialTheme.typography.bodyMedium,
         )
         ActionRow {
             Button(onClick = onExport, enabled = canAct) {
-                Text(if (isBusy) "Writing the file…" else "Back up now")
+                Text(if (isBusy) strings.backupWriting else strings.backupBackUpNow)
             }
         }
     }
@@ -211,12 +214,13 @@ private fun RestoreCard(
     onReplace: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SectionCard(title = "Restore", modifier = modifier) {
-        Text(text = RESTORE_EXPLANATION, style = MaterialTheme.typography.bodyMedium)
+    val strings = LocalStrings.current
+    SectionCard(title = strings.backupRestore, modifier = modifier) {
+        Text(text = strings.backupRestoreExplanation, style = MaterialTheme.typography.bodyMedium)
         ActionRow {
-            TextButton(onClick = onMerge, enabled = canAct) { Text("Merge from a file") }
+            TextButton(onClick = onMerge, enabled = canAct) { Text(strings.backupMergeFromFile) }
             TextButton(onClick = onReplace, enabled = canAct) {
-                Text(text = "Replace from a file", color = Tone.Danger.colour())
+                Text(text = strings.backupReplaceFromFile, color = Tone.Danger.colour())
             }
         }
     }
@@ -239,12 +243,13 @@ private fun RetentionCard(
     modifier: Modifier = Modifier,
 ) {
     var confirmPurge by remember { mutableStateOf(false) }
-    SectionCard(title = "History retention", modifier = modifier) {
-        Text(text = RETENTION_EXPLANATION, style = MaterialTheme.typography.bodyMedium)
+    val strings = LocalStrings.current
+    SectionCard(title = strings.backupRetentionTitle, modifier = modifier) {
+        Text(text = strings.backupRetentionExplanation, style = MaterialTheme.typography.bodyMedium)
         val loaded = retention
         if (loaded == null) {
             Text(
-                text = "Reading your history…",
+                text = strings.backupReadingHistory,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -253,23 +258,29 @@ private fun RetentionCard(
             val count = loaded.purgeableSessions
             val canPurge = canAct && days > 0 && count > 0
             DropdownRow(
-                title = "Delete sessions older than",
-                value = retentionWindowLabel(days),
+                title = strings.backupDeleteOlderThan,
+                value = retentionWindowLabel(days, strings),
                 options = RETENTION_DAY_OPTIONS,
-                label = ::retentionWindowLabel,
+                label = { retentionWindowLabel(it, strings) },
                 onSelect = onSetDays,
-                description = "Applied when GameCore starts and after a restore. Keep forever stores everything.",
+                description = strings.backupRetentionDescription,
             )
             ActionRow {
                 TextButton(onClick = { confirmPurge = true }, enabled = canPurge) {
                     Text(
-                        text = if (count > 0) "Delete now (${Formatters.count(count, "session")})" else "Delete now",
+                        text = if (count > 0) {
+                            strings.backupDeleteNowCount(
+                                Formatters.count(count, strings.countSession, strings.countSessions),
+                            )
+                        } else {
+                            strings.backupDeleteNow
+                        },
                         color = if (canPurge) Tone.Danger.colour() else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Text(
-                text = purgeableCaption(days, count),
+                text = purgeableCaption(days, count, strings),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -278,11 +289,16 @@ private fun RetentionCard(
     val loaded = retention
     if (confirmPurge && loaded != null) {
         ConfirmDialog(
-            title = "Delete old sessions?",
-            message = "Permanently deletes ${Formatters.count(loaded.purgeableSessions, "recorded session")} " +
-                "older than ${retentionWindowLabel(loaded.retentionDays)}. Personal records are never " +
-                "deleted — a best run outlives the session that produced it.",
-            confirmLabel = "Delete",
+            title = strings.backupDeleteOldTitle,
+            message = strings.backupDeleteOldMessage(
+                Formatters.count(
+                    loaded.purgeableSessions,
+                    strings.countSession,
+                    strings.countSessions,
+                ),
+                retentionWindowLabel(loaded.retentionDays, strings),
+            ),
+            confirmLabel = strings.sessionsDelete,
             onConfirm = {
                 confirmPurge = false
                 onPurge()
@@ -332,40 +348,53 @@ private fun <T> DropdownRow(
 }
 
 /** The preview's one paragraph: what the file holds, what the chosen policy will do, and what it will not. */
-private fun previewMessage(preview: BackupPreview.Ready, policy: BackupPolicy): String = buildString {
-    append("Profiles: ${preview.profiles}. Game sessions: ${preview.gameSessions}. ")
-    append("Aim Lab runs: ${preview.aimLabSessions}. Personal records: ${preview.personalRecords}. ")
+private fun previewMessage(
+    preview: BackupPreview.Ready,
+    policy: BackupPolicy,
+    strings: Strings,
+): String = buildString {
     append(
-        "Also ${Formatters.count(preview.layouts, "HUD layout")}, ${preview.crosshairs} crosshair preset(s), " +
-            "${preview.colours} colour preset(s) and ${preview.macros} macro(s). "
+        strings.backupPreviewCounts(
+            preview.profiles,
+            preview.gameSessions,
+            preview.aimLabSessions,
+            preview.personalRecords,
+        ),
     )
+    append(" ")
+    append(
+        strings.backupPreviewAlso(
+            Formatters.count(preview.layouts, strings.countHudLayout, strings.countHudLayouts),
+            preview.crosshairs,
+            preview.colours,
+            preview.macros,
+        ),
+    )
+    append(" ")
     if (preview.version < 2) {
-        append("It was written before backups carried history, so there are no sessions in it. ")
+        append(strings.backupPreviewNoHistory)
+        append(" ")
     }
     append(
-        if (policy == BackupPolicy.MERGE) {
-            "Merge adds what is missing and leaves everything you already have in place."
-        } else {
-            "Replace lets the file win for profiles for the same game and for macros."
-        }
+        if (policy == BackupPolicy.MERGE) strings.backupPreviewMerge else strings.backupPreviewReplace,
     )
-    append(
-        " Nothing is written until you confirm, and a restore only ever adds sessions — anything removed " +
-            "afterwards comes solely from your retention window."
-    )
+    append(" ")
+    append(strings.backupPreviewConfirmNote)
 
     // §20. Where the file came from, and what may not mean the same thing here. A v1/v2 file has no
     // snapshot at all, and that is said as "unknown origin" rather than dressed up as compatibility:
     // an absent comparison is not a reassuring one.
     val device = preview.device
     if (device == null) {
-        append("\n\nOrigin: not recorded. This file predates device snapshots, so it cannot be " +
-            "checked against this device. Display sizes and refresh rates in it may not exist here.")
+        append("\n\n")
+        append(strings.backupPreviewOriginUnknown)
     } else {
-        append("\n\nOrigin: ${device.label}.")
+        append("\n\n")
+        append(strings.backupPreviewOrigin(device.label))
         val checks = preview.migration
         if (checks.isEmpty()) {
-            append(" No display or refresh-rate differences were found against this device.")
+            append(" ")
+            append(strings.backupPreviewNoDifferences)
         } else {
             checks.forEach { check ->
                 append("\n• ${check.title}: ${check.detail}")
@@ -375,45 +404,20 @@ private fun previewMessage(preview: BackupPreview.Ready, policy: BackupPolicy): 
 }
 
 /** A retention window in the words the dropdown uses. Zero is "keep forever"; odd values still read true. */
-private fun retentionWindowLabel(days: Int): String = when (days) {
-    0 -> "Keep forever"
-    30, 90, 180, 365 -> "$days days"
-    else -> Formatters.count(days, "day")
+private fun retentionWindowLabel(days: Int, strings: Strings): String = when (days) {
+    0 -> strings.backupKeepForever
+    30, 90, 180, 365 -> strings.backupDays(days)
+    else -> Formatters.count(days, strings.countDay, strings.countDays)
 }
 
 /** The line under the button: why it is disabled, or what it would remove right now. */
-private fun purgeableCaption(days: Int, count: Int): String = when {
-    days <= 0 -> "Nothing is deleted automatically while the window is off."
-    count == 0 -> "Nothing recorded so far is older than the window."
-    else -> "${Formatters.count(count, "recorded session")} would be deleted right now."
+private fun purgeableCaption(days: Int, count: Int, strings: Strings): String = when {
+    days <= 0 -> strings.backupPurgeOff
+    count == 0 -> strings.backupPurgeNothing
+    else -> strings.backupPurgeCount(
+        Formatters.count(count, strings.countSession, strings.countSessions),
+    )
 }
 
 /** The MIME type the picker filters to and the backup is written as; a plain JSON document. */
 private const val MIME_JSON = "application/json"
-
-private const val WHAT_A_BACKUP_IS =
-    "A backup saves your setup — appearance and settings, your game profiles with the crosshair and colour " +
-        "presets they use, any other presets and HUD layouts you have made, and your macros — and the history " +
-        "this device has recorded: finished game sessions, Aim Lab runs and your personal records. It does not " +
-        "carry plugins or the GameCore app itself, and it does not carry which layout, crosshair or colour is " +
-        "currently active — those stay as they are on this device."
-
-private const val RESTORE_EXPLANATION =
-    "Pick a backup file to bring your setup back. Merge adds what is missing and leaves everything you " +
-        "already have in place, matching layouts and presets by content so running it twice changes nothing " +
-        "the second time. Replace does the same, but where you both have a profile for the same game the " +
-        "file's version wins, and your macros are swapped for the file's. Appearance and settings are applied " +
-        "either way. History from the file is added under both modes: a session you already have is skipped, " +
-        "a personal record only moves up, and neither mode deletes a session the file leaves out."
-
-private const val RETENTION_EXPLANATION =
-    "The window is GameCore's own promise about your history: sessions that ended before it are removed when " +
-        "the app starts and after a restore, and Delete now does it immediately. Personal records are kept — " +
-        "a deleted session may still have produced one, and a best run outlives the session that made it."
-
-private const val REPLACE_WARNING =
-    "Replace lets the file win where something already exists: a profile for a game you both have is " +
-        "overwritten with the file's, and your macros are swapped for the file's. It still only adds the " +
-        "layouts and presets that are missing — nothing unrelated is deleted, and history is only ever added, " +
-        "never removed — but the profiles and macros it overwrites cannot be brought back. Merge instead to " +
-        "only add what the file has, without changing what you already keep."

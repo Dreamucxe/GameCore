@@ -55,14 +55,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gamecore.core.i18n.LocalStrings
 import com.gamecore.core.model.SessionFilterKind
 import com.gamecore.core.model.SessionKind
 import com.gamecore.core.model.SessionSort
 import com.gamecore.core.model.SessionTile
 import com.gamecore.core.model.ThermalClass
 import com.gamecore.core.model.clearHistoryMessage
-import com.gamecore.core.model.emptyKindMessage
-import com.gamecore.core.model.emptyKindTitle
 import com.gamecore.core.model.tilesSentence
 import com.gamecore.ui.Destination
 import com.gamecore.ui.components.ActionRow
@@ -118,11 +117,20 @@ fun SessionsScreen(
     viewModel: SessionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
 
     // statistics() is a set of aggregate queries rather than a flow, so resuming re-asks.
     OnResume { viewModel.onResume() }
 
     val padded = Modifier.padding(horizontal = ScreenPadding)
+    val liveLabel = state.live?.label
+    val subtitle = when {
+        state.isLoading -> strings.sessionsSubtitleLoading
+        liveLabel != null -> strings.sessionsSubtitleRecording(liveLabel)
+        state.totalCount == 0 -> strings.sessionsSubtitleEmpty
+        state.hasFilter -> strings.sessionsSubtitleFiltered(state.rows.size, state.totalCount)
+        else -> strings.sessionsSubtitleTotal(state.totalCount)
+    }
     // §3's compact density: on a list screen the gap between cards is the measurement a user actually
     // feels, so it is the one that shrinks. Type sizes and touch targets are left alone.
     val cardGap = if (state.isCompact) Spacing.md * Density.COMPACT_FACTOR else Spacing.md
@@ -134,12 +142,12 @@ fun SessionsScreen(
     ) {
         item {
             ScreenHeader(
-                title = "Sessions",
-                subtitle = state.subtitle,
+                title = strings.navSessions,
+                subtitle = subtitle,
                 // Offered only when there is a game history to clear. The button never touches Aim Lab's
                 // runs, and one that would delete nothing the user can see is worse than no button.
                 action = if (state.gameCount > 0) {
-                    { TextButton(onClick = viewModel::askClear) { Text("Clear") } }
+                    { TextButton(onClick = viewModel::askClear) { Text(strings.sessionsClear) } }
                 } else {
                     null
                 },
@@ -153,7 +161,7 @@ fun SessionsScreen(
                     tone = Tone.Accent,
                     icon = Icons.Filled.Info,
                     modifier = padded,
-                    action = { TextButton(onClick = viewModel::dismissMessage) { Text("OK") } },
+                    action = { TextButton(onClick = viewModel::dismissMessage) { Text(strings.ok) } },
                 )
             }
         }
@@ -161,12 +169,14 @@ fun SessionsScreen(
         if (!state.trackingEnabled) {
             item {
                 NoteBanner(
-                    text = TRACKING_OFF,
+                    text = strings.sessionsTrackingOff,
                     tone = Tone.Warning,
                     icon = Icons.Filled.Visibility,
                     modifier = padded,
                     action = {
-                        TextButton(onClick = { onNavigate(Destination.Settings) }) { Text("Settings") }
+                        TextButton(onClick = { onNavigate(Destination.Settings) }) {
+                            Text(strings.navSettings)
+                        }
                     },
                 )
             }
@@ -196,9 +206,9 @@ fun SessionsScreen(
             item {
                 EmptyState(
                     icon = Icons.Filled.History,
-                    title = emptyKindTitle(SessionFilterKind.ALL),
-                    message = emptyKindMessage(SessionFilterKind.ALL),
-                    actionLabel = "Set up a game",
+                    title = strings.sessionsEmptyTitle("all"),
+                    message = strings.sessionsEmptyMessage("all"),
+                    actionLabel = strings.sessionsSetUpGame,
                     onAction = { onNavigate(Destination.Games) },
                 )
             }
@@ -207,8 +217,8 @@ fun SessionsScreen(
         if (!state.isEmpty) {
             item {
                 SectionLabel(
-                    text = "History",
-                    subtitle = "Every game session and training run, in one list.",
+                    text = strings.sessionsHistory,
+                    subtitle = strings.sessionsHistorySubtitle,
                     modifier = padded.padding(top = Spacing.xs),
                 )
             }
@@ -246,9 +256,17 @@ fun SessionsScreen(
                 val byGame = state.filterPackage != null
                 EmptyState(
                     icon = Icons.Filled.Insights,
-                    title = if (byGame) "No sessions for ${state.filterLabel}" else emptyKindTitle(state.kind),
-                    message = if (byGame) FILTER_HIDING else emptyKindMessage(state.kind),
-                    actionLabel = "Show everything",
+                    title = if (byGame) {
+                        strings.sessionsNoSessionsFor(state.filterLabel)
+                    } else {
+                        strings.sessionsEmptyTitle(state.kind.name.lowercase())
+                    },
+                    message = if (byGame) {
+                        strings.sessionsFilterHiding
+                    } else {
+                        strings.sessionsEmptyMessage(state.kind.name.lowercase())
+                    },
+                    actionLabel = strings.sessionsShowEverything,
                     onAction = viewModel::clearFilters,
                 )
             }
@@ -259,10 +277,9 @@ fun SessionsScreen(
 
     state.pendingDelete?.let { row ->
         ConfirmDialog(
-            title = "Delete this session?",
-            message = "${row.label} · ${row.started} · ${row.duration}. The session and its samples are " +
-                "removed from this device, and nothing keeps a copy.",
-            confirmLabel = "Delete",
+            title = strings.sessionsDeleteTitle,
+            message = strings.sessionsDeleteMessage(row.label, row.started, row.duration),
+            confirmLabel = strings.sessionsDelete,
             onConfirm = viewModel::confirmDelete,
             onDismiss = viewModel::cancelDelete,
         )
@@ -270,11 +287,11 @@ fun SessionsScreen(
 
     if (state.pendingClear) {
         ConfirmDialog(
-            title = "Clear game session history?",
+            title = strings.sessionsClearTitle,
             // What this promises depends on how many Aim Lab runs are sitting in the same list that the
             // button will not touch, so the sentence is built in core/model and tested there.
             message = clearHistoryMessage(state.aimLabCount),
-            confirmLabel = "Delete everything",
+            confirmLabel = strings.sessionsDeleteEverything,
             onConfirm = viewModel::confirmClear,
             onDismiss = viewModel::cancelDelete,
         )
@@ -291,6 +308,7 @@ fun SessionsScreen(
  */
 @Composable
 private fun LiveCard(live: LiveSession, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    val strings = LocalStrings.current
     PlainCard(modifier = modifier, contentPadding = 0.dp) {
         Column {
             Column(
@@ -313,12 +331,12 @@ private fun LiveCard(live: LiveSession, onStop: () -> Unit, modifier: Modifier =
                     RecordingPulse()
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "RECORDING NOW",
+                        text = strings.sessionsRecordingNow,
                         style = StatLabelStyle,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
-                    StatusChip(text = "Active", tone = Tone.Accent)
+                    StatusChip(text = strings.sessionsActive, tone = Tone.Accent)
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -368,7 +386,7 @@ private fun LiveCard(live: LiveSession, onStop: () -> Unit, modifier: Modifier =
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Stop recording")
+                    Text(strings.sessionsStopRecording)
                 }
             }
         }
@@ -422,10 +440,11 @@ private fun RecordingPulse() {
 private fun StatisticsBento(state: SessionsUiState, modifier: Modifier = Modifier) {
     val stats = state.statistics
     if (stats.isEmpty()) return
+    val strings = LocalStrings.current
     Column(modifier = modifier.fillMaxWidth()) {
         SectionLabel(
-            text = "All time",
-            subtitle = "Across every game session recorded, whatever the chips below show.",
+            text = strings.sessionsAllTime,
+            subtitle = strings.sessionsAllTimeSubtitle,
         )
         Spacer(modifier = Modifier.height(10.dp))
         val lead = stats.first()
@@ -469,13 +488,14 @@ private fun StatisticsBento(state: SessionsUiState, modifier: Modifier = Modifie
  */
 @Composable
 private fun KindFilterRow(state: SessionsUiState, onKind: (SessionFilterKind) -> Unit) {
+    val strings = LocalStrings.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = ScreenPadding),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         items(state.kinds, key = { it.kind.name }) { chip ->
             ChoiceChip(
-                text = "${chip.label} · ${chip.count}",
+                text = "${strings.sessionsKind(chip.kind.name.lowercase())} · ${chip.count}",
                 isSelected = chip.kind == state.kind,
                 onClick = { onKind(chip.kind) },
             )
@@ -494,13 +514,14 @@ private const val ALL_GAMES_KEY = "__all__"
  */
 @Composable
 private fun GameFilterRow(state: SessionsUiState, onFilter: (String?) -> Unit) {
+    val strings = LocalStrings.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = ScreenPadding),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         items(state.games, key = { it.packageName ?: ALL_GAMES_KEY }) { filter ->
             ChoiceChip(
-                text = "${filter.label} · ${filter.count}",
+                text = "${filter.packageName ?: strings.sessionsAllGames} · ${filter.count}",
                 isSelected = filter.packageName == state.filterPackage,
                 onClick = { onFilter(filter.packageName) },
             )
@@ -519,6 +540,7 @@ private fun GameFilterRow(state: SessionsUiState, onFilter: (String?) -> Unit) {
 @Composable
 private fun OrderToolbar(state: SessionsUiState, onSort: (SessionSort) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val strings = LocalStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -526,7 +548,7 @@ private fun OrderToolbar(state: SessionsUiState, onSort: (SessionSort) -> Unit) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Order",
+            text = strings.sessionsOrder,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -536,13 +558,13 @@ private fun OrderToolbar(state: SessionsUiState, onSort: (SessionSort) -> Unit) 
                 onClick = { expanded = true },
                 shape = MaterialTheme.shapes.small,
             ) {
-                Text(state.sort.label)
+                Text(strings.sessionsSort(state.sort.name.lowercase()))
                 Icon(imageVector = Icons.Filled.ArrowDropDown, contentDescription = null)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 SessionSort.entries.forEach { sort ->
                     DropdownMenuItem(
-                        text = { Text(sort.label) },
+                        text = { Text(strings.sessionsSort(sort.name.lowercase())) },
                         onClick = {
                             expanded = false
                             onSort(sort)
@@ -553,7 +575,7 @@ private fun OrderToolbar(state: SessionsUiState, onSort: (SessionSort) -> Unit) 
         }
         Spacer(modifier = Modifier.weight(1f))
         Text(
-            text = "${state.rows.size} shown",
+            text = strings.sessionsShown(state.rows.size),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -689,6 +711,7 @@ private fun SessionCard(
 
 @Composable
 private fun SessionCardBody(row: SessionRow, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val strings = LocalStrings.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         RowIcon(row = row)
         Spacer(modifier = Modifier.width(Spacing.md))
@@ -726,11 +749,15 @@ private fun SessionCardBody(row: SessionRow, onOpen: () -> Unit, onDelete: () ->
         ActionRow {
             if (row.canOpen) {
                 TextButton(onClick = onOpen) {
-                    Text(if (row.kind == SessionKind.GAME) "Report" else "Open run")
+                    Text(
+                        if (row.kind == SessionKind.GAME) strings.sessionsReport else strings.sessionsOpenRun,
+                    )
                 }
             }
             if (row.canDelete) {
-                TextButton(onClick = onDelete) { Text("Delete", color = Tone.Danger.colour()) }
+                TextButton(onClick = onDelete) {
+                    Text(strings.sessionsDeleteAction, color = Tone.Danger.colour())
+                }
             }
         }
     }
@@ -854,22 +881,23 @@ private fun TileCell(tile: SessionTile, modifier: Modifier = Modifier) {
  */
 @Composable
 private fun RetentionCard(aimLabCount: Int, modifier: Modifier = Modifier) {
-    SectionCard(title = "Where this is kept", icon = Icons.Filled.Info, modifier = modifier) {
+    val strings = LocalStrings.current
+    SectionCard(title = strings.sessionsWhereKept, icon = Icons.Filled.Info, modifier = modifier) {
         Text(
-            text = RETENTION,
+            text = strings.sessionsRetention,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         RowDivider()
         Text(
-            text = SAMPLES_NOTE,
+            text = strings.sessionsSamplesNote,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (aimLabCount > 0) {
             RowDivider()
             Text(
-                text = AIM_LAB_RETENTION,
+                text = strings.sessionsAimLabRetention,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -879,24 +907,3 @@ private fun RetentionCard(aimLabCount: Int, modifier: Modifier = Modifier) {
 
 /** Big enough to recognise a launcher icon by, small enough that a row stays one line of text tall. */
 private val ROW_ICON = 40.dp
-
-private const val TRACKING_OFF =
-    "Session tracking is off, so no new game session is being recorded. What is already here stays until " +
-        "you delete it."
-
-private const val FILTER_HIDING =
-    "The filter above is hiding everything else that was recorded."
-
-private const val RETENTION =
-    "Every game session is stored in GameCore's own encrypted database on this device. Nothing is " +
-        "uploaded, there is no account, and no session or sample is ever sent anywhere. The app uses the " +
-        "network for one thing — the latency probe — and it is given none of this. Deleting a session or " +
-        "clearing the history removes it for good."
-
-private const val SAMPLES_NOTE =
-    "Each game session also keeps the individual samples behind its graphs. They go with the session when " +
-        "it is deleted, and an export from Settings writes exactly what is here — nothing is reconstructed."
-
-private const val AIM_LAB_RETENTION =
-    "Aim Lab runs are listed here but kept by Aim Lab, in its own history. Clearing above leaves them " +
-        "alone, and a run is deleted from Aim Lab's results screen."

@@ -35,6 +35,30 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 79,
+            versionName = "5.16.0",
+            date = "2026-12-04",
+            features = listOf(
+                FeatureNote(
+                    "Fifty-one languages",
+                    "Home, Settings, Sessions, Backup & restore and Permissions now read in every " +
+                        "language GameCore offers, with right-to-left Arabic, Hebrew, Persian and Urdu " +
+                        "laying the same screens out from the other side.",
+                ),
+                FeatureNote(
+                    "Nothing lost in translation",
+                    "Every catalogue carries the same keys as English, no line is blank, and every " +
+                        "positional marker survives translation. A line with no translation yet still " +
+                        "falls back to English instead of disappearing.",
+                ),
+                FeatureNote(
+                    "Readable at any size",
+                    "The localized screens keep their layout at 200% font scale, from the Settings hero " +
+                        "and shortcut tiles to the session dialogs and permission cards.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 78,
             versionName = "5.15.1",
             date = "2026-12-04",

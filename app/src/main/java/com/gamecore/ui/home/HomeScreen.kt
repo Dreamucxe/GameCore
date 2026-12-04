@@ -103,15 +103,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gamecore.core.common.Formatters
+import com.gamecore.core.i18n.LocalStrings
 import com.gamecore.core.model.HomeStatus
 import com.gamecore.core.model.HomeStatusKind
 import com.gamecore.core.model.MemoryReclaimReport
@@ -199,6 +202,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val strings = LocalStrings.current
 
     // Collected with a lifecycle, not in the ViewModel. PerformanceMonitor.snapshots samples only while
     // it has a collector, so this is what starts the sampler when the dashboard appears and — more to
@@ -310,7 +314,7 @@ fun HomeScreen(
                     tone = Tone.Accent,
                     icon = Icons.Filled.Info,
                     modifier = padded,
-                    action = { TextButton(onClick = viewModel::dismissMessage) { Text("OK") } },
+                    action = { TextButton(onClick = viewModel::dismissMessage) { Text(strings.ok) } },
                 )
             }
         }
@@ -405,13 +409,12 @@ fun HomeScreen(
         val hero = state.hero
         if (state.isEmpty) {
             item {
-                SectionCard(title = "Your games", icon = Icons.Filled.SportsEsports, modifier = padded) {
+                SectionCard(title = strings.homeYourGames, icon = Icons.Filled.SportsEsports, modifier = padded) {
                     com.gamecore.ui.components.EmptyState(
                         icon = Icons.Filled.SportsEsports,
-                        title = "No games yet",
-                        message = "Add a game and GameCore will apply its profile when the game starts and " +
-                            "put your settings back when it ends.",
-                        actionLabel = "Add a game",
+                        title = strings.homeNoGames,
+                        message = strings.homeNoGamesMessage,
+                        actionLabel = strings.homeAddGame,
                         onAction = { onOpenProfile(Destination.NEW_PROFILE) },
                     )
                 }
@@ -500,8 +503,8 @@ fun HomeScreen(
         if (state.showBuiltInHomeStats && metrics.isNotEmpty()) {
             item {
                 SectionLabel(
-                    text = "Live performance",
-                    subtitle = "Straight from this device, while this screen is open.",
+                    text = strings.homeLivePerformance,
+                    subtitle = strings.homeLivePerformanceSubtitle,
                     modifier = padded,
                     action = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -516,14 +519,14 @@ fun HomeScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.OpenInFull,
-                                        contentDescription = "Open full 3D stats",
+                                        contentDescription = strings.homeOpenFull3D,
                                         modifier = Modifier.size(18.dp),
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }
                             TextButton(onClick = { onNavigate(Destination.Performance) }) {
-                                Text("Details")
+                                Text(strings.homeDetails)
                             }
                         }
                     },
@@ -654,12 +657,16 @@ private fun ThemeSwitchButton(preset: ThemePreset?, onClick: () -> Unit) {
         animationSpec = tween(if (motion) MotionTokens.MEDIUM_MILLIS else 0),
         label = "themeRing",
     )
+    val strings = LocalStrings.current
     IconButton(
         onClick = onClick,
         modifier = Modifier
             .size(40.dp)
             .semantics {
-                contentDescription = "Switch theme. Current: ${preset?.label ?: "Custom"}"
+                contentDescription = strings.homeSwitchTheme(
+                    preset?.let { strings.settingsPresetLabel(it.name.lowercase()) }
+                        ?: strings.settingsHeroCustom,
+                )
             },
     ) {
         Box(
@@ -692,7 +699,13 @@ private fun WatchPill(watch: WatchState) {
         WatchState.MANUAL -> Tone.Muted
         WatchState.BLIND -> Tone.Warning
     }
-    StatusChip(text = watch.label, tone = tone, icon = Icons.Filled.Visibility)
+    val strings = LocalStrings.current
+    val text = when (watch) {
+        WatchState.WATCHING -> strings.homeWatchWatching
+        WatchState.MANUAL -> strings.homeWatchManual
+        WatchState.BLIND -> strings.homeWatchBlind
+    }
+    StatusChip(text = text, tone = tone, icon = Icons.Filled.Visibility)
 }
 
 /**
@@ -742,7 +755,7 @@ private fun SearchEntryRow(
             }
             Spacer(modifier = Modifier.width(Spacing.sm))
             Text(
-                text = "Search screens, settings and features",
+                text = LocalStrings.current.homeSearchHint,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -812,19 +825,26 @@ private fun HeroCard(
                         ),
                     ),
             )
+            // The watermark bleeds off the leading edge in both directions. `offset` is absolute, so
+            // in an RTL layout the same +34dp would push the icon towards the middle of the banner
+            // instead of off its edge.
+            val layoutDirection = LocalLayoutDirection.current
             GameIcon(
                 packageName = hero.packageName,
                 label = hero.label,
                 size = 190.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 34.dp, y = (-18).dp)
+                    .offset(
+                        x = if (layoutDirection == LayoutDirection.Rtl) (-34).dp else 34.dp,
+                        y = (-18).dp,
+                    )
                     .alpha(0.07f),
             )
             Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "FEATURED PROFILE",
+                        text = LocalStrings.current.homeFeaturedProfile,
                         style = StatLabelStyle,
                         color = scheme.primary,
                         modifier = Modifier.weight(1f),
@@ -903,7 +923,7 @@ private fun HeroCard(
                         if (chips.overflow > 0) {
                             Spacer(modifier = Modifier.height(Spacing.xs))
                             Text(
-                                text = "+${chips.overflow} more",
+                                text = LocalStrings.current.homeMoreChips(chips.overflow),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = scheme.onSurfaceVariant,
                             )
@@ -925,8 +945,7 @@ private fun HeroCard(
                 if (!hero.isInstalled) {
                     Spacer(modifier = Modifier.height(Spacing.sm))
                     NoteBanner(
-                        text = "This game is not installed at the moment. The profile is kept, and will " +
-                            "start working again if you reinstall it.",
+                        text = LocalStrings.current.homeNotInstalledNote,
                         tone = Tone.Muted,
                         icon = Icons.Filled.Info,
                     )
@@ -948,10 +967,10 @@ private fun HeroCard(
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(modifier = Modifier.width(Spacing.sm))
-                        Text("Start game")
+                        Text(LocalStrings.current.homeStartGame)
                     }
                     Spacer(modifier = Modifier.width(Spacing.sm))
-                    TextButton(onClick = onEdit) { Text("Edit") }
+                    TextButton(onClick = onEdit) { Text(LocalStrings.current.homeEdit) }
                 }
 
                 pager?.let {
@@ -966,10 +985,11 @@ private fun HeroCard(
 /** The hero's state word — tinted, but the word is always the signal (§10). */
 @Composable
 private fun HeroStateChip(hero: HomeProfile) {
+    val strings = LocalStrings.current
     val (text, tone) = when {
-        !hero.isInstalled -> "Not installed" to Tone.Warning
-        hero.isEnabled -> "On" to Tone.Good
-        else -> "Off" to Tone.Muted
+        !hero.isInstalled -> strings.homeNotInstalled to Tone.Warning
+        hero.isEnabled -> strings.on to Tone.Good
+        else -> strings.off to Tone.Muted
     }
     StatusChip(text = text, tone = tone)
 }
@@ -991,16 +1011,17 @@ private fun HeroOverflowMenu(
     onOpenGames: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val strings = LocalStrings.current
     if (isBusy) {
         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         Spacer(modifier = Modifier.width(Spacing.sm))
     }
     androidx.compose.material3.IconButton(onClick = { expanded = true }, enabled = enabled) {
-        Icon(imageVector = Icons.Filled.MoreVert, contentDescription = "More options for $label")
+        Icon(imageVector = Icons.Filled.MoreVert, contentDescription = strings.homeMoreOptions(label))
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
         DropdownMenuItem(
-            text = { Text("Apply now") },
+            text = { Text(strings.homeApplyNow) },
             enabled = canApply,
             onClick = {
                 expanded = false
@@ -1008,7 +1029,7 @@ private fun HeroOverflowMenu(
             },
         )
         DropdownMenuItem(
-            text = { Text("All games") },
+            text = { Text(strings.homeAllGames) },
             onClick = {
                 expanded = false
                 onOpenGames()
@@ -1031,6 +1052,7 @@ private fun PagerDots(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
@@ -1062,9 +1084,9 @@ private fun PagerDots(
                     .clickable { onSelect(profile.packageName) }
                     .semantics {
                         contentDescription = if (selected) {
-                            "Showing ${profile.label}"
+                            strings.homeShowingProfile(profile.label)
                         } else {
-                            "Show ${profile.label}"
+                            strings.homeShowProfile(profile.label)
                         }
                     },
                 contentAlignment = Alignment.Center,
@@ -1340,14 +1362,15 @@ private fun DeviceCard(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val strings = LocalStrings.current
     val duration = if (LocalAnimationsEnabled.current) MotionTokens.SHORT_MILLIS else 0
     SectionCard(
-        title = "Device",
+        title = strings.homeDevice,
         icon = Icons.Filled.PhoneAndroid,
         modifier = modifier,
         action = {
             TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Hide" else "Show")
+                Text(if (expanded) strings.homeHide else strings.homeShow)
             }
         },
     ) {
@@ -1359,8 +1382,8 @@ private fun DeviceCard(
             Column {
                 device.forEach { readout -> ReadoutRow(readout = readout) }
                 NavRow(
-                    title = "Codec & GPU scanner",
-                    description = "The renderer, Vulkan level and video codecs the device actually exposes",
+                    title = strings.homeCodecScanner,
+                    description = strings.homeCodecScannerDescription,
                     icon = Icons.Filled.Memory,
                     onClick = { onNavigate(Destination.Capability) },
                 )
@@ -1371,21 +1394,20 @@ private fun DeviceCard(
         // a user acts on, not readings to glance at, and burying them in a card that starts collapsed made
         // the only route to them two taps deep. Both read the device's own state and change nothing.
         NavRow(
-            title = "Device check",
-            description = "Sensors, permissions, display, thermal and GPU — what is ready, what is limited " +
-                "and what each gap costs.",
+            title = strings.homeDeviceCheck,
+            description = strings.homeDeviceCheckDescription,
             icon = Icons.Filled.Build,
             onClick = { onNavigate(Destination.Fitness) },
         )
         NavRow(
-            title = "Performance Intelligence",
-            description = "Offline device analysis, evidence-backed recommendations and real benchmarks.",
+            title = strings.homePerformanceIntelligence,
+            description = strings.homePerformanceIntelligenceDescription,
             icon = Icons.Filled.TrackChanges,
             onClick = { onNavigate(Destination.Intelligence) },
         )
         NavRow(
-            title = "Sensor calibration",
-            description = "Ten seconds still, then the bias, noise and drift the gyroscope actually shows.",
+            title = strings.homeSensorCalibration,
+            description = strings.homeSensorCalibrationDescription,
             icon = Icons.Filled.Sensors,
             onClick = { onNavigate(Destination.SensorCalibration) },
         )
@@ -1417,11 +1439,12 @@ private fun StatusSection(
     modifier: Modifier = Modifier,
 ) {
     val needsAttention = statuses.any { it.needsAttention }
+    val strings = LocalStrings.current
     val duration = if (LocalAnimationsEnabled.current) MotionTokens.SHORT_MILLIS else 0
     Column(modifier = modifier.fillMaxWidth()) {
         SectionLabel(
-            text = "Status",
-            subtitle = "What GameCore's own subsystems are doing.",
+            text = strings.homeStatus,
+            subtitle = strings.homeStatusSubtitle,
             modifier = Modifier.padding(horizontal = ScreenPadding),
             action = {
                 // The warning chip grows into the label when a subsystem starts needing the user and
@@ -1431,7 +1454,7 @@ private fun StatusSection(
                     enter = fadeIn(tween(duration)) + expandHorizontally(tween(duration)),
                     exit = fadeOut(tween(duration)) + shrinkHorizontally(tween(duration)),
                 ) {
-                    StatusChip(text = "Needs attention", tone = Tone.Warning)
+                    StatusChip(text = strings.homeNeedsAttention, tone = Tone.Warning)
                 }
             },
         )
@@ -1461,7 +1484,7 @@ private fun StatusTile(
     modifier: Modifier = Modifier,
 ) {
     com.gamecore.ui.components.StatTile(
-        label = status.kind.label,
+        label = LocalStrings.current.homeStatusKind(status.kind.name.lowercase()),
         value = status.value,
         modifier = modifier,
         icon = statusIcon(status.kind),
@@ -1507,12 +1530,13 @@ private fun OverlayCard(
     onNavigate: (Destination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     SectionCard(
-        title = "Overlays",
+        title = strings.homeOverlays,
         icon = Icons.Filled.Visibility,
         modifier = modifier,
         action = {
-            TextButton(onClick = { onNavigate(Destination.Overlay) }) { Text("Configure") }
+            TextButton(onClick = { onNavigate(Destination.Overlay) }) { Text(strings.homeConfigure) }
         },
     ) {
         val duration = if (LocalAnimationsEnabled.current) MotionTokens.SHORT_MILLIS else 0
@@ -1526,8 +1550,8 @@ private fun OverlayCard(
         ) {
             OverlayToggleTile(
                 icon = Icons.Filled.DataUsage,
-                title = "Stats pill",
-                description = "A small floating readout over whatever is on screen",
+                title = strings.homeStatsPill,
+                description = strings.homeStatsPillDescription,
                 checked = state.overlay.pillVisible,
                 enabled = state.hasOverlayPermission,
                 onCheckedChange = onSetPill,
@@ -1535,8 +1559,8 @@ private fun OverlayCard(
             )
             OverlayToggleTile(
                 icon = Icons.Filled.TouchApp,
-                title = "Floating button",
-                description = "Opens the control panel over a game without leaving it",
+                title = strings.homeFloatingButton,
+                description = strings.homeFloatingButtonDescription,
                 checked = state.overlay.buttonVisible,
                 enabled = state.hasOverlayPermission,
                 onCheckedChange = onSetButton,
@@ -1554,11 +1578,11 @@ private fun OverlayCard(
             Column {
                 Spacer(modifier = Modifier.height(Spacing.xs))
                 NoteBanner(
-                    text = "Drawing over other apps has not been granted, so these cannot be shown.",
+                    text = strings.homeOverlayPermissionNote,
                     tone = Tone.Muted,
                     icon = Icons.Filled.Info,
                     action = {
-                        TextButton(onClick = { onNavigate(Destination.Permissions) }) { Text("Grant") }
+                        TextButton(onClick = { onNavigate(Destination.Permissions) }) { Text(strings.homeGrant) }
                     },
                 )
             }
@@ -1570,7 +1594,7 @@ private fun OverlayCard(
         ) {
             ActionRow {
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = onHideAll) { Text("Hide everything") }
+                TextButton(onClick = onHideAll) { Text(strings.homeHideEverything) }
             }
         }
     }
@@ -1600,6 +1624,7 @@ private fun OverlayToggleTile(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val motion = LocalAnimationsEnabled.current
     val duration = if (motion) MotionTokens.SHORT_MILLIS else 0
     val interaction = remember { MutableInteractionSource() }
@@ -1671,7 +1696,7 @@ private fun OverlayToggleTile(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 StatusChip(
-                    text = if (checked) "On" else "Off",
+                    text = if (checked) strings.on else strings.off,
                     tone = if (checked) Tone.Accent else Tone.Muted,
                 )
             }
@@ -1715,22 +1740,23 @@ private fun ToolsCard(
     onNavigate: (Destination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     val tools = buildList {
         if (aimLabEnabled) {
-            add(Tool("Aim Lab", Icons.Filled.TrackChanges, Destination.AimLabHome))
+            add(Tool(strings.homeToolAimLab, Icons.Filled.TrackChanges, Destination.AimLabHome))
         }
-        add(Tool("HUD builder", Icons.Filled.GridView, Destination.Hud))
-        add(Tool("Controller lab", Icons.Filled.SportsEsports, Destination.Controller))
-        add(Tool("Touch heatmap", Icons.Filled.TouchApp, Destination.Touch))
-        add(Tool("Gyro & aim", Icons.Filled.Sensors, Destination.Motion))
-        add(Tool("Screen Extraction", Icons.Filled.Layers, Destination.ScreenExtraction))
-        add(Tool("Touch sampling", Icons.Filled.DataUsage, Destination.SamplingMonitor))
-        add(Tool("More tools", Icons.Filled.Build, Destination.Tools))
+        add(Tool(strings.homeToolHudBuilder, Icons.Filled.GridView, Destination.Hud))
+        add(Tool(strings.homeToolControllerLab, Icons.Filled.SportsEsports, Destination.Controller))
+        add(Tool(strings.homeToolTouchHeatmap, Icons.Filled.TouchApp, Destination.Touch))
+        add(Tool(strings.homeToolGyroAim, Icons.Filled.Sensors, Destination.Motion))
+        add(Tool(strings.homeToolScreenExtraction, Icons.Filled.Layers, Destination.ScreenExtraction))
+        add(Tool(strings.homeToolTouchSampling, Icons.Filled.DataUsage, Destination.SamplingMonitor))
+        add(Tool(strings.homeToolMoreTools, Icons.Filled.Build, Destination.Tools))
     }
     Column(modifier = modifier.fillMaxWidth()) {
         SectionLabel(
-            text = "Tools",
-            subtitle = "The instruments that do not have a tab of their own.",
+            text = strings.homeTools,
+            subtitle = strings.homeToolsSubtitle,
             modifier = Modifier.padding(horizontal = ScreenPadding),
         )
         Spacer(modifier = Modifier.height(10.dp))
@@ -1773,9 +1799,12 @@ private fun RestoreCard(
     onForget: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     SectionCard(
-        title = "Settings still changed",
-        subtitle = "A session ended without putting ${Formatters.count(count, "setting")} back.",
+        title = strings.homeSettingsStillChanged,
+        subtitle = strings.homeSettingsStillChangedSubtitle(
+            Formatters.count(count, strings.countSetting, strings.countSettings),
+        ),
         icon = Icons.Filled.Restore,
         modifier = modifier,
     ) {
@@ -1785,10 +1814,10 @@ private fun RestoreCard(
                     CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(Spacing.sm))
                 }
-                Text(if (isRestoring) "Putting them back" else "Put them back")
+                Text(if (isRestoring) strings.homePuttingBack else strings.homePutBack)
             }
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onForget, enabled = !isRestoring) { Text("Leave as they are") }
+            TextButton(onClick = onForget, enabled = !isRestoring) { Text(strings.homeLeaveAsTheyAre) }
         }
     }
 }
@@ -1807,21 +1836,21 @@ private fun RepairNotice(
     onOpenSessions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     SectionCard(
-        title = "Sessions closed on restart",
+        title = strings.homeSessionsClosed,
         subtitle = if (count == 1) {
-            "One session was still open from a previous run. It is recorded with the last reading taken."
+            strings.homeOneSessionOpen
         } else {
-            "$count sessions were still open from a previous run. They are recorded with the last " +
-                "readings taken."
+            strings.homeSessionsOpen(count)
         },
         icon = Icons.Filled.History,
         modifier = modifier,
     ) {
         ActionRow {
-            TextButton(onClick = onOpenSessions) { Text("View history") }
+            TextButton(onClick = onOpenSessions) { Text(strings.homeViewHistory) }
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("OK") }
+            TextButton(onClick = onDismiss) { Text(strings.ok) }
         }
     }
 }
@@ -1842,10 +1871,16 @@ private fun SuggestionCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     SectionCard(
-        title = "Suggested profile for ${suggestion.label}",
-        subtitle = "From your last ${Formatters.count(suggestion.sessionCount, "session")}. " +
-            "Nothing is applied until you save it.",
+        title = strings.homeSuggestedProfile(suggestion.label),
+        subtitle = strings.homeSuggestedProfileSubtitle(
+            Formatters.count(
+                suggestion.sessionCount,
+                strings.countSession,
+                strings.countSessions,
+            ),
+        ),
         icon = Icons.Filled.Tune,
         modifier = modifier,
     ) {
@@ -1860,9 +1895,9 @@ private fun SuggestionCard(
         }
         Spacer(modifier = Modifier.height(Spacing.sm))
         ActionRow {
-            TextButton(onClick = onReview) { Text("Review") }
+            TextButton(onClick = onReview) { Text(strings.homeReview) }
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Dismiss") }
+            TextButton(onClick = onDismiss) { Text(strings.homeDismiss) }
         }
     }
 }
@@ -1901,7 +1936,7 @@ private fun ReclaimNotice(
         tone = tone,
         icon = Icons.Filled.Memory,
         modifier = modifier,
-        action = { TextButton(onClick = onDismiss) { Text("OK") } },
+        action = { TextButton(onClick = onDismiss) { Text(LocalStrings.current.ok) } },
     )
 }
 
@@ -1920,21 +1955,22 @@ private fun SessionCard(
     modifier: Modifier = Modifier,
 ) {
     val application = gaming.application
+    val strings = LocalStrings.current
     SectionCard(
-        title = gaming.gameLabel.ifBlank { "Game running" },
-        subtitle = "Tracking since ${Formatters.clockTime(gaming.startedAtMillis)}",
+        title = gaming.gameLabel.ifBlank { strings.homeGameRunning },
+        subtitle = strings.homeTrackingSince(Formatters.clockTime(gaming.startedAtMillis)),
         icon = Icons.Filled.SportsEsports,
         modifier = modifier,
     ) {
         StatStrip(
             entries = listOf(
-                StatEntry("Elapsed", rememberElapsed(gaming.startedAtMillis), Tone.Accent),
+                StatEntry(strings.homeElapsed, rememberElapsed(gaming.startedAtMillis), Tone.Accent),
                 StatEntry(
-                    label = "Profile",
+                    label = strings.homeProfile,
                     value = when {
-                        application == null -> "Not applied"
-                        application.changedNothing -> "No changes"
-                        else -> "${application.appliedCount} applied"
+                        application == null -> strings.homeNotApplied
+                        application.changedNothing -> strings.homeNoChanges
+                        else -> strings.homeAppliedCount(application.appliedCount)
                     },
                     tone = if (application?.problems?.isNotEmpty() == true) Tone.Warning else Tone.Neutral,
                 ),
@@ -1951,7 +1987,7 @@ private fun SessionCard(
         Spacer(modifier = Modifier.height(Spacing.xs))
         ActionRow {
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onStop) { Text("Stop tracking") }
+            TextButton(onClick = onStop) { Text(strings.homeStopTracking) }
         }
     }
 }
@@ -1981,9 +2017,10 @@ private fun SessionSettingsChangeCard(
     onRevertAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     SectionCard(
-        title = "Changed this session",
-        subtitle = "Settings the active profile changed. Put any of them back now.",
+        title = strings.homeChangedThisSession,
+        subtitle = strings.homeChangedThisSessionSubtitle,
         icon = Icons.Filled.SettingsBackupRestore,
         modifier = modifier,
     ) {
@@ -2002,14 +2039,14 @@ private fun SessionSettingsChangeCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = { onRevert(row.namespace, row.key) }) { Text("Revert") }
+                    TextButton(onClick = { onRevert(row.namespace, row.key) }) { Text(strings.homeRevert) }
                 }
             }
         }
         Spacer(modifier = Modifier.height(Spacing.sm))
         ActionRow {
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onRevertAll) { Text("Revert all") }
+            TextButton(onClick = onRevertAll) { Text(strings.homeRevertAll) }
         }
     }
 }

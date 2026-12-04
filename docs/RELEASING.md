@@ -33,9 +33,9 @@ so it only ever goes up.
 
 ### Current baseline
 
-This tree is **GameCore 5.15.1**, `versionCode` **78**, signed with the real
+This tree is **GameCore 5.16.0**, `versionCode` **79**, signed with the real
 GameCore certificate. The next release starts here and bumps above `versionCode`
-**78**; nothing is built against the older 3.x line any more. The working copy
+**79**; nothing is built against the older 3.x line any more. The working copy
 lives at `/root/GameCore`.
 
 The tree also ships **GameCore Plugin Maker 1.1.0**, a separate app

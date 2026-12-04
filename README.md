@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 5.15.1" src="https://img.shields.io/badge/version-5.15.1-7C5CFF?style=flat-square">
+  <img alt="Version 5.16.0" src="https://img.shields.io/badge/version-5.16.0-7C5CFF?style=flat-square">
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="No root required" src="https://img.shields.io/badge/No%20root-required-2EA043?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/No%20telemetry-offline-FF8FB1?style=flat-square">
@@ -18,7 +18,7 @@
 <p align="center"><sub><strong>No root</strong> · <strong>No account</strong> · <strong>No backend</strong> · <strong>No analytics</strong> · <strong>Sideload only</strong></sub></p>
 
 <p align="center">
-  <a href="#whats-new-in-5151">What's new in 5.15.1</a> ·
+  <a href="#whats-new-in-5160">What's new in 5.16.0</a> ·
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#install">Install</a> ·
@@ -31,6 +31,24 @@
 
 > [!IMPORTANT]
 > **The rule:** if GameCore cannot measure it, it says so. A missing reading is shown as *unavailable*, with the reason — never as a zero, an estimate, or a green checkmark.
+
+## What's new in 5.16.0
+
+**Released 4 December 2026.** Localization tier 1: the screens a new user meets now read in all
+fifty-one languages GameCore offers, including right-to-left Arabic, Hebrew, Persian and Urdu.
+
+| Change | What it does |
+| :--- | :--- |
+| **Fifty-one languages** | Home, Settings, Sessions, Backup & restore and Permissions draw their headings, controls, dialogs and explanatory copy from the catalogues rather than from English literals. The picker stays in Settings › Appearance, and an unset language still follows the device. |
+| **Right-to-left from the first frame** | Arabic, Hebrew, Persian and Urdu mirror the layout, not just the words: the Settings hero, shortcut tiles, session timeline and permission cards all read from the right. |
+| **Readable at 200%** | The localized screens keep their shape when Android's font scale is doubled, including the Settings hero's four figures, the session dialogs and the backup preview. |
+| **Checked as data** | Every catalogue carries exactly the English key set, no line is blank, and every `{0}`-style marker survives translation. The checks run as JVM tests, so a missing line fails the build rather than surfacing as an English sentence mid-screen. |
+
+The MIT licence text stays in English, and a line with no translation yet still falls back to English
+instead of disappearing.
+
+This build also carries 5.15.1's full-screen 3D Stats expansion — the Live performance header on Home
+opens the same instrument panel full-screen — because 5.15.1 was never published on its own.
 
 ## What's new in 5.15.1
 
@@ -113,7 +131,7 @@ No behaviour changed in the 5.13.0 features themselves.
 
 | | |
 | :--- | :--- |
-| **Latest release** | 5.15.1 · 4 December 2026 |
+| **Latest release** | 5.16.0 · 4 December 2026 |
 | **Platform** | Android 8.0+ (API 26) · `arm64-v8a` / `armeabi-v7a` |
 | **Built with** | Kotlin 2.0.21 · Jetpack Compose · Material 3 · Hilt · Room + SQLCipher |
 | **Codebase** | 1,152 Kotlin source files · roughly 293,000 lines (app, SDK, Studio) |
