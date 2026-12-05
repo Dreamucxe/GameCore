@@ -60,6 +60,12 @@ object NotificationChannels {
     /** Optional offline-analysis results. Never used by a foreground service. */
     const val INTELLIGENCE = "gamecore.intelligence"
 
+    /**
+     * Scheduled backups. Failure only: a successful weekly write has nothing to say,
+     * and a channel that chimed every week would train the user to ignore it.
+     */
+    const val BACKUP = "gamecore.backup"
+
     // Notification ids. Distinct per service, because two services posting the same id
     // replace each other's notification and Android then kills the one whose
     // notification vanished.
@@ -70,6 +76,7 @@ object NotificationChannels {
     const val ID_MONITOR = 1005
     const val ID_TRIGGER = 1006
     const val ID_INTELLIGENCE = 1007
+    const val ID_BACKUP_FAILURE = 1008
     const val ID_ALERT_THERMAL = 1101
     const val ID_ALERT_BATTERY = 1102
 
@@ -137,6 +144,12 @@ object NotificationChannels {
             channel(
                 context, INTELLIGENCE, R.string.channel_intelligence_name,
                 R.string.channel_intelligence_description, NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
+        manager.createNotificationChannel(
+            channel(
+                context, BACKUP, R.string.channel_backup_name,
+                R.string.channel_backup_description, NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
         // The alerts channel is the exception. A device approaching its thermal limit

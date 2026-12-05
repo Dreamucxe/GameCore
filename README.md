@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 5.16.0" src="https://img.shields.io/badge/version-5.16.0-7C5CFF?style=flat-square">
+  <img alt="Version 5.17.0" src="https://img.shields.io/badge/version-5.17.0-7C5CFF?style=flat-square">
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="No root required" src="https://img.shields.io/badge/No%20root-required-2EA043?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/No%20telemetry-offline-FF8FB1?style=flat-square">
@@ -18,7 +18,7 @@
 <p align="center"><sub><strong>No root</strong> · <strong>No account</strong> · <strong>No backend</strong> · <strong>No analytics</strong> · <strong>Sideload only</strong></sub></p>
 
 <p align="center">
-  <a href="#whats-new-in-5160">What's new in 5.16.0</a> ·
+  <a href="#whats-new-in-5170">What's new in 5.17.0</a> ·
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#install">Install</a> ·
@@ -31,6 +31,18 @@
 
 > [!IMPORTANT]
 > **The rule:** if GameCore cannot measure it, it says so. A missing reading is shown as *unavailable*, with the reason — never as a zero, an estimate, or a green checkmark.
+
+## What's new in 5.17.0
+
+**Released 5 December 2026.** Backups that happen without opening the app, and a Quick Settings tile
+that reads the last sample instead of starting another one.
+
+| Change | What it does |
+| :--- | :--- |
+| **Scheduled backups** | Pick a folder through the Storage Access Framework once; GameCore writes a backup there weekly by default, and the work survives reboots and app updates. Daily and every-thirty-days are offered too, and **Back up now** writes to the same folder immediately. |
+| **Failure-only notification** | A successful run is silent. If the folder was moved or removed, or the file could not be written, one notification says which and what to do; the card keeps the date of the last successful backup. |
+| **Stats tile** | A **GameCore stats** Quick Settings tile shows CPU load and temperature from the last snapshot the monitor cached. It does not start a sampler: a reading older than five minutes is shown as *no recent reading*, and tapping the tile opens Performance. |
+| **Device-local schedule** | The folder grant and schedule stay on this device and are not part of the config backup — a Storage Access Framework grant cannot travel to another install. |
 
 ## What's new in 5.16.0
 
@@ -131,11 +143,11 @@ No behaviour changed in the 5.13.0 features themselves.
 
 | | |
 | :--- | :--- |
-| **Latest release** | 5.16.0 · 4 December 2026 |
+| **Latest release** | 5.17.0 · 5 December 2026 |
 | **Platform** | Android 8.0+ (API 26) · `arm64-v8a` / `armeabi-v7a` |
 | **Built with** | Kotlin 2.0.21 · Jetpack Compose · Material 3 · Hilt · Room + SQLCipher |
-| **Codebase** | 1,152 Kotlin source files · roughly 293,000 lines (app, SDK, Studio) |
-| **Tests** | 291 JVM test classes · 3,368 tests · no emulator required |
+| **Codebase** | 1,208 Kotlin source files · roughly 310,000 lines (app, SDK, Studio) |
+| **Tests** | 293 JVM test classes · 3,381 tests · no emulator required |
 | **Plugins** | 761 curated packages, 748 themes · 268 bundled, 254 themes |
 | **Network** | One optional, payload-free TCP latency probe · no backend |
 | **License** | MIT |
@@ -1077,8 +1089,8 @@ signing key is not blocked — but an unsigned APK will not install on a device.
 
 The unit tests are deliberately written against the pure, Android-free seams: the geometry,
 the formatters, the sanitizer, the command builder, the aggregators, the state reducers, the
-per-session latency fold, and every word the shareable card is allowed to print. 291 test
-classes, 3,368 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
+per-session latency fold, and every word the shareable card is allowed to print. 293 test
+classes, 3,381 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
 
 ---
 

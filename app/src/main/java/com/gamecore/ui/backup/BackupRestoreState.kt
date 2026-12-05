@@ -1,6 +1,7 @@
 package com.gamecore.ui.backup
 
 import android.content.Intent
+import com.gamecore.core.model.BackupSchedule
 import com.gamecore.data.repository.BackupPreview
 import com.gamecore.data.repository.RetentionStatus
 import com.gamecore.ui.components.Tone
@@ -26,6 +27,14 @@ data class BackupRestoreUiState(
     val preview: BackupPreview.Ready? = null,
     /** The stored retention window and what "Delete now" would remove; null until the first read lands. */
     val retention: RetentionStatus? = null,
+    /** The scheduled-backup switch, folder and last outcome. */
+    val schedule: BackupSchedule = BackupSchedule(),
+    /** The chosen folder's display name, or null when the provider could not name it. */
+    val folderName: String? = null,
+    /** True while the card's own "Back up now" is writing, kept apart from [isBusy]. */
+    val scheduleBusy: Boolean = false,
+    /** Whether Android will let a failed run post its one notification. */
+    val notificationsEnabled: Boolean = true,
 ) {
     /** Buttons are live only when no export, restore or purge is running, so a double tap cannot start two. */
     val canAct: Boolean get() = !isBusy

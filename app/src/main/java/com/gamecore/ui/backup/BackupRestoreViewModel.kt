@@ -1,22 +1,36 @@
 package com.gamecore.ui.backup
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gamecore.core.common.Formatters
+import com.gamecore.core.common.IoDispatcher
+import com.gamecore.core.common.NotificationChannels
+import com.gamecore.core.i18n.Strings
+import com.gamecore.data.preferences.SecurePreferenceStore
 import com.gamecore.data.repository.BackupExport
 import com.gamecore.data.repository.BackupImport
 import com.gamecore.data.repository.BackupManager
 import com.gamecore.data.repository.BackupPolicy
 import com.gamecore.data.repository.BackupPreview
 import com.gamecore.data.repository.RetentionPurge
+import com.gamecore.data.repository.ScheduledBackupOutcome
+import com.gamecore.data.repository.ScheduledBackupRunner
+import com.gamecore.data.work.BackupScheduler
 import com.gamecore.ui.components.Tone
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -37,6 +51,11 @@ import javax.inject.Inject
 @HiltViewModel
 class BackupRestoreViewModel @Inject constructor(
     private val backups: BackupManager,
+    private val preferences: SecurePreferenceStore,
+    private val scheduler: BackupScheduler,
+    private val scheduledRunner: ScheduledBackupRunner,
+    @ApplicationContext private val context: Context,
+    @IoDispatcher private val io: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BackupRestoreUiState())
@@ -50,6 +69,100 @@ class BackupRestoreViewModel @Inject constructor(
     init {
         // The retention card's numbers; the screen shows a quiet placeholder until this lands.
         viewModelScope.launch { refreshRetention() }
+        viewModelScope.launch {
+            preferences.backupSchedule.collect { schedule ->
+                val folderName = schedule.folderUri?.let { stored ->
+                    withContext(io) {
+                        runCatching {
+                            DocumentFile.fromTreeUri(context, Uri.parse(stored))?.name
+                        }.getOrNull()
+                    } ?: Uri.parse(stored).lastPathSegment?.substringAfterLast(':')
+                }
+                _state.update {
+                    it.copy(
+                        schedule = schedule,
+                        folderName = folderName,
+                        notificationsEnabled = NotificationChannels.areEnabled(context),
+                    )
+                }
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------------------------- schedule
+
+    /**
+     * The switch. Turning it on without a folder is allowed: the card then says a
+     * folder is still needed, which is a clearer instruction than a switch that
+     * refuses to move until an unrelated control is used.
+     */
+    fun setScheduleEnabled(enabled: Boolean) {
+        preferences.updateBackupSchedule { it.copy(enabled = enabled) }
+        scheduler.sync(preferences.backupSchedule.value)
+    }
+
+    /**
+     * Remembers the SAF tree the picker returned and takes the persistable grant.
+     *
+     * The grant is what lets the worker write after a reboot. If the provider refuses
+     * to make it persistable, the URI is still stored — the card will show the folder,
+     * and the next run reports that it cannot write rather than pretending the choice
+     * was never made.
+     */
+    fun setScheduleFolder(uri: Uri) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        preferences.updateBackupSchedule { it.copy(folderUri = uri.toString()) }
+        scheduler.sync(preferences.backupSchedule.value)
+    }
+
+    fun setScheduleInterval(days: Int) {
+        preferences.updateBackupSchedule { it.copy(intervalDays = days) }
+        scheduler.sync(preferences.backupSchedule.value)
+    }
+
+    /** Re-reads the notification switch when the screen resumes, after a trip to Android settings. */
+    fun refreshNotifications() {
+        _state.update { it.copy(notificationsEnabled = NotificationChannels.areEnabled(context)) }
+    }
+
+    /**
+     * Writes to the chosen folder now, through the same runner the worker uses.
+     *
+     * The manual run does not post a failure notification: the screen already shows
+     * the outcome, and a notification for something the user is looking at would be
+     * noise. [strings] is passed in because this message is assembled outside
+     * composition, where `LocalStrings` is not available.
+     */
+    fun runScheduledNow(strings: Strings) {
+        if (_state.value.isBusy || _state.value.scheduleBusy) return
+        _state.update { it.copy(scheduleBusy = true, message = null) }
+        viewModelScope.launch {
+            val outcome = scheduledRunner.run(notifyOnFailure = false)
+            _state.update { current ->
+                when (outcome) {
+                    is ScheduledBackupOutcome.Saved -> current.copy(
+                        scheduleBusy = false,
+                        message = strings.backupScheduleSaved(outcome.fileName),
+                        messageTone = Tone.Good,
+                    )
+                    is ScheduledBackupOutcome.Failed -> current.copy(
+                        scheduleBusy = false,
+                        message = strings.backupScheduleFailed,
+                        messageTone = Tone.Danger,
+                    )
+                    ScheduledBackupOutcome.NotConfigured -> current.copy(
+                        scheduleBusy = false,
+                        message = strings.backupScheduleMissingFolder,
+                        messageTone = Tone.Muted,
+                    )
+                }
+            }
+        }
     }
 
     /** Writes a backup and, on success, stages its share intent for the screen to launch. */

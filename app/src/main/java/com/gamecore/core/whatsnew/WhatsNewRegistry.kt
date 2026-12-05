@@ -35,6 +35,31 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 80,
+            versionName = "5.17.0",
+            date = "2026-12-05",
+            features = listOf(
+                FeatureNote(
+                    "Scheduled backups",
+                    "Pick a folder once and GameCore writes a backup there weekly, surviving " +
+                        "reboots and app updates. The schedule offers daily and thirty-day runs too, " +
+                        "and a manual Back up now uses the same folder and the same document.",
+                ),
+                FeatureNote(
+                    "Told only when it fails",
+                    "A successful scheduled backup is silent. A failed one posts a single " +
+                        "notification that says whether the folder needs choosing again or the file " +
+                        "could not be written; the card shows the last successful run.",
+                ),
+                FeatureNote(
+                    "Stats in Quick Settings",
+                    "A GameCore stats tile shows CPU load and temperature from the last snapshot " +
+                        "the monitor took. It reads the cache rather than starting a sampler, says " +
+                        "when there is no recent reading, and opens Performance when tapped.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 79,
             versionName = "5.16.0",
             date = "2026-12-04",

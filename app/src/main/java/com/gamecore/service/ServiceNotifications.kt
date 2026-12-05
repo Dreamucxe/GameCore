@@ -206,6 +206,27 @@ object ServiceNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
 
+    /**
+     * A scheduled backup that did not write its file.
+     *
+     * Failure-only by design: the weekly success is not news, and a notification every
+     * week would be the one the user turns off before the failure that matters. The
+     * wording comes from the caller because the two failure families — a folder that
+     * is gone and a write that failed — need different next steps.
+     */
+    fun backupFailure(context: Context, text: String): Notification =
+        NotificationCompat.Builder(context, NotificationChannels.BACKUP)
+            .setSmallIcon(R.drawable.ic_stat_gamecore)
+            .setContentTitle(context.getString(R.string.notification_backup_failed_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .setLocalOnly(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
     /** A game's own label, safe to put in a notification. Empty when the app has no usable name. */
     fun gameLabel(raw: String?): String = TextSanitizer.sanitizeForNotification(raw)
 

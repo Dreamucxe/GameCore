@@ -3,6 +3,7 @@ package com.gamecore.data.repository
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import com.gamecore.aimlab.AimLabRepository
 import com.gamecore.aimlab.engine.PersonalRecord
 import com.gamecore.aimlab.engine.SessionSummary
@@ -17,6 +18,7 @@ import com.gamecore.core.model.CrosshairPreset
 import com.gamecore.core.model.GameProfile
 import com.gamecore.core.model.GameSession
 import com.gamecore.core.model.HudLayout
+import com.gamecore.core.model.ScheduledBackupFailure
 import com.gamecore.core.overlay.MacroCodec
 import com.gamecore.core.system.DeviceSnapshotReader
 import com.gamecore.data.preferences.SecurePreferenceStore
@@ -27,6 +29,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -82,31 +85,10 @@ class BackupManager @Inject constructor(
      * target moves it.
      */
     suspend fun export(): BackupExport = withContext(io) {
-        val overlay = preferences.overlay.value
-        val profiles = gameProfiles.profiles.first()
-        val gameHistory = sessions.snapshot()
-        val aimLabHistory = aimLab.allSessions()
-        val personalRecords = aimLab.allRecords()
-        val json = BackupCodec.encode(
-            settings = preferences.settings.value,
-            overlay = overlay,
-            button = preferences.floatingButton.value,
-            dock = preferences.dock.value,
-            colour = preferences.colorCorrection.value,
-            layouts = BackupCodec.standaloneLayouts(layoutsWithWidgets(), profiles.referenced { it.hudLayoutId }),
-            crosshairs = BackupCodec.standaloneCrosshairs(crosshairs.presets.first(), profiles.referenced { it.crosshairPresetId }),
-            colours = BackupCodec.standaloneColours(colours.all(), profiles.referenced { it.colorPresetId }),
-            macros = macrosArray(overlay.macrosJson),
-            profiles = exportProfiles(profiles),
-            sessions = gameHistory,
-            aimLabSessions = aimLabHistory,
-            personalRecords = personalRecords,
-            device = deviceSnapshot.read(),
-            wheel = preferences.wheel.value,
-        )
+        val json = buildBackupJson()
         when (val written = fileShareStore.writeText(
             subdir = EXPORT_SUBDIR,
-            fileName = "gamecore-backup-${Formatters.fileTimestamp(System.currentTimeMillis())}.json",
+            fileName = backupFileName(),
             text = json,
             accept = FileShareStore.byExtension(".json"),
         )) {
@@ -119,6 +101,80 @@ class BackupManager @Inject constructor(
             is FileWriteResult.Failed -> BackupExport.Failed(written.detail)
         }
     }
+
+    /**
+     * Writes the same document directly into the SAF folder a scheduled backup uses.
+     *
+     * The share-sheet export goes through the app's own `files/exports` directory and
+     * then hands a one-shot URI to the chooser. A scheduled run has no chooser and no
+     * user present, so it creates the document in the tree the user granted once and
+     * writes the bytes there. The grant is checked rather than assumed: Android can
+     * revoke a tree permission when the folder is deleted or the provider is cleared,
+     * and a write that silently failed would leave the user believing a backup exists.
+     *
+     * A half-written document is deleted before returning, so a failure leaves the
+     * folder exactly as it was rather than with a truncated JSON file whose name says
+     * it is a backup.
+     */
+    suspend fun exportTo(folderUri: Uri): ScheduledBackupWrite = withContext(io) {
+        val resolver = context.contentResolver
+        val hasGrant = resolver.persistedUriPermissions.any {
+            it.uri == folderUri && it.isWritePermission
+        }
+        if (!hasGrant) return@withContext ScheduledBackupWrite.Failed(ScheduledBackupFailure.PERMISSION)
+
+        val tree = runCatching { DocumentFile.fromTreeUri(context, folderUri) }.getOrNull()
+            ?: return@withContext ScheduledBackupWrite.Failed(ScheduledBackupFailure.FOLDER)
+        val writable = runCatching { tree.exists() && tree.canWrite() }.getOrDefault(false)
+        if (!writable) {
+            return@withContext ScheduledBackupWrite.Failed(ScheduledBackupFailure.PERMISSION)
+        }
+
+        val json = buildBackupJson()
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        val fileName = backupFileName()
+        val document = runCatching { tree.createFile(MIME_TYPE, fileName) }.getOrNull()
+            ?: return@withContext ScheduledBackupWrite.Failed(ScheduledBackupFailure.FOLDER)
+
+        try {
+            val stream = resolver.openOutputStream(document.uri)
+                ?: throw IOException("The folder returned no output stream.")
+            stream.use { it.write(bytes) }
+            ScheduledBackupWrite.Written(
+                fileName = document.name ?: fileName,
+                sizeBytes = bytes.size.toLong(),
+            )
+        } catch (error: Throwable) {
+            runCatching { document.delete() }
+            ScheduledBackupWrite.Failed(ScheduledBackupFailure.WRITE)
+        }
+    }
+
+    /** The document every export writes; the two destinations differ only in where its bytes go. */
+    private suspend fun buildBackupJson(): String {
+        val overlay = preferences.overlay.value
+        val profiles = gameProfiles.profiles.first()
+        return BackupCodec.encode(
+            settings = preferences.settings.value,
+            overlay = overlay,
+            button = preferences.floatingButton.value,
+            dock = preferences.dock.value,
+            colour = preferences.colorCorrection.value,
+            layouts = BackupCodec.standaloneLayouts(layoutsWithWidgets(), profiles.referenced { it.hudLayoutId }),
+            crosshairs = BackupCodec.standaloneCrosshairs(crosshairs.presets.first(), profiles.referenced { it.crosshairPresetId }),
+            colours = BackupCodec.standaloneColours(colours.all(), profiles.referenced { it.colorPresetId }),
+            macros = macrosArray(overlay.macrosJson),
+            profiles = exportProfiles(profiles),
+            sessions = sessions.snapshot(),
+            aimLabSessions = aimLab.allSessions(),
+            personalRecords = aimLab.allRecords(),
+            device = deviceSnapshot.read(),
+            wheel = preferences.wheel.value,
+        )
+    }
+
+    private fun backupFileName(): String =
+        "gamecore-backup-${Formatters.fileTimestamp(System.currentTimeMillis())}.json"
 
     /** The non-null preset ids [select] picks off the profiles — the ones already embedded with a profile. */
     private inline fun List<GameProfile>.referenced(select: (GameProfile) -> Long?): Set<Long> =
@@ -624,6 +680,18 @@ sealed interface BackupExport {
 
     /** [detail] is an exception's simple name only, never a path or message. */
     data class Failed(val detail: String) : BackupExport
+}
+
+/**
+ * The outcome of [BackupManager.exportTo], the scheduled run's destination.
+ *
+ * Separate from [BackupExport] because there is no share intent and no app-private
+ * file to report: the document either exists in the user's folder or it does not.
+ */
+sealed interface ScheduledBackupWrite {
+    data class Written(val fileName: String, val sizeBytes: Long) : ScheduledBackupWrite
+
+    data class Failed(val reason: ScheduledBackupFailure) : ScheduledBackupWrite
 }
 
 /** The outcome of [BackupManager.restore]: what was written, or the plain reason a file was refused. */

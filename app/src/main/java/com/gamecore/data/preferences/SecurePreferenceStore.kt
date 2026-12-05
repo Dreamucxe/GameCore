@@ -9,6 +9,7 @@ import com.gamecore.core.model.AccentChoice
 import com.gamecore.core.model.AimLabOrientation
 import com.gamecore.core.model.AnimationsMode
 import com.gamecore.core.model.AppSettings
+import com.gamecore.core.model.BackupSchedule
 import com.gamecore.core.model.ColorCorrection
 import com.gamecore.core.model.ColorVisionFilter
 import com.gamecore.core.model.CustomCrosshairColours
@@ -111,6 +112,9 @@ class SecurePreferenceStore @Inject constructor(
     private val scheduleState: MutableStateFlow<AppearanceSchedule> by lazy {
         MutableStateFlow(readAppearanceSchedule())
     }
+    private val backupScheduleState: MutableStateFlow<BackupSchedule> by lazy {
+        MutableStateFlow(readBackupSchedule())
+    }
 
     val settings: StateFlow<AppSettings> get() = settingsState.asStateFlow()
     val overlay: StateFlow<OverlayConfig> get() = overlayState.asStateFlow()
@@ -136,6 +140,9 @@ class SecurePreferenceStore @Inject constructor(
      * the panel closes.
      */
     val colorCorrection: StateFlow<ColorCorrection> get() = colorState.asStateFlow()
+
+    /** The scheduled-backup switch, folder, interval and last outcome. */
+    val backupSchedule: StateFlow<BackupSchedule> get() = backupScheduleState.asStateFlow()
 
     /**
      * The theme/dashboard schedule, stored beside the other preferences rather than in [AppSettings].
@@ -164,6 +171,7 @@ class SecurePreferenceStore @Inject constructor(
         wheelState.value
         colorState.value
         scheduleState.value
+        backupScheduleState.value
         Unit
     }
 
@@ -186,6 +194,51 @@ class SecurePreferenceStore @Inject constructor(
 
     private fun readAppearanceSchedule(): AppearanceSchedule =
         AppearanceScheduleCodec.decode(prefs?.getString(KEY_APPEARANCE_SCHEDULE, null))
+
+    /**
+     * Writes the scheduled-backup choice.
+     *
+     * The folder URI is a persistable SAF grant, so it stays on this device and is not
+     * part of the config backup. The last-run fields are written by the worker and by
+     * a manual run, not by the screen.
+     */
+    fun updateBackupSchedule(transform: (BackupSchedule) -> BackupSchedule) {
+        val updated = transform(backupScheduleState.value).normalised()
+        backupScheduleState.value = updated
+        val editor = prefs?.edit() ?: return
+        editor
+            .putBoolean(KEY_BACKUP_ENABLED, updated.enabled)
+            .putInt(KEY_BACKUP_INTERVAL_DAYS, updated.intervalDays)
+        if (updated.folderUri != null) {
+            editor.putString(KEY_BACKUP_FOLDER_URI, updated.folderUri)
+        } else {
+            editor.remove(KEY_BACKUP_FOLDER_URI)
+        }
+        putLongOrRemove(editor, KEY_BACKUP_LAST_ATTEMPT, updated.lastAttemptAtMillis)
+        putLongOrRemove(editor, KEY_BACKUP_LAST_SUCCESS, updated.lastSuccessAtMillis)
+        if (updated.lastFailure != null) {
+            editor.putString(KEY_BACKUP_LAST_FAILURE, updated.lastFailure)
+        } else {
+            editor.remove(KEY_BACKUP_LAST_FAILURE)
+        }
+        editor.apply()
+    }
+
+    private fun readBackupSchedule(): BackupSchedule {
+        val p = prefs ?: return BackupSchedule()
+        return BackupSchedule(
+            enabled = p.getBoolean(KEY_BACKUP_ENABLED, false),
+            folderUri = p.getString(KEY_BACKUP_FOLDER_URI, null),
+            intervalDays = p.getInt(KEY_BACKUP_INTERVAL_DAYS, BackupSchedule.DEFAULT_INTERVAL_DAYS),
+            lastAttemptAtMillis = p.getLongOrNull(KEY_BACKUP_LAST_ATTEMPT),
+            lastSuccessAtMillis = p.getLongOrNull(KEY_BACKUP_LAST_SUCCESS),
+            lastFailure = p.getString(KEY_BACKUP_LAST_FAILURE, null),
+        ).normalised()
+    }
+
+    private fun putLongOrRemove(editor: SharedPreferences.Editor, key: String, value: Long?) {
+        if (value == null) editor.remove(key) else editor.putLong(key, value)
+    }
 
     // --------------------------------------------------------------- setup wizard (§A)
 
@@ -821,6 +874,9 @@ class SecurePreferenceStore @Inject constructor(
     private fun SharedPreferences.getFloatOrNull(key: String): Float? =
         if (contains(key)) getFloat(key, 0f) else null
 
+    private fun SharedPreferences.getLongOrNull(key: String): Long? =
+        if (contains(key)) getLong(key, 0L) else null
+
     /**
      * The quick-launch row's packages, in the order the user arranged them.
      *
@@ -1362,6 +1418,12 @@ class SecurePreferenceStore @Inject constructor(
         const val KEY_INTELLIGENCE_NOTIFICATIONS = "intelligence_notifications_enabled"
         const val KEY_LAST_INTELLIGENCE_ANALYSIS = "last_intelligence_analysis_at"
         const val KEY_APPEARANCE_SCHEDULE = "appearance_schedule"
+        const val KEY_BACKUP_ENABLED = "backup_schedule_enabled"
+        const val KEY_BACKUP_FOLDER_URI = "backup_schedule_folder_uri"
+        const val KEY_BACKUP_INTERVAL_DAYS = "backup_schedule_interval_days"
+        const val KEY_BACKUP_LAST_ATTEMPT = "backup_schedule_last_attempt"
+        const val KEY_BACKUP_LAST_SUCCESS = "backup_schedule_last_success"
+        const val KEY_BACKUP_LAST_FAILURE = "backup_schedule_last_failure"
 
         const val KEY_SHOW_PILL = "pill_show"
         const val KEY_PILL_X = "pill_x"

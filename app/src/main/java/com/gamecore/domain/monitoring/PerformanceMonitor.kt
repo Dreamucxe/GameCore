@@ -24,6 +24,7 @@ import com.gamecore.core.system.GpuReader
 import com.gamecore.core.system.LatencyProber
 import com.gamecore.core.system.NetworkReader
 import com.gamecore.data.preferences.SecurePreferenceStore
+import com.gamecore.data.repository.StatsSnapshotCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -81,6 +82,7 @@ class PerformanceMonitor @Inject constructor(
     private val gpuReader: GpuReader,
     private val gpuClockReader: GpuClockReader,
     private val preferences: SecurePreferenceStore,
+    private val snapshotCache: StatsSnapshotCache,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
 
@@ -241,7 +243,7 @@ class PerformanceMonitor @Inject constructor(
             gpu = gpuFor(tick),
             gpuClock = gpuClockFor(tick),
             accessLevel = metrics.accessLevel,
-        )
+        ).also { snapshotCache.record(it) }
     }
 
     private suspend fun storageFor(tick: Long): StorageReading {

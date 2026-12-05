@@ -454,6 +454,23 @@
         </service>
 
         <!--
+          The stats tile: CPU and temperature from the monitor's last cached snapshot.
+          It reads a cache rather than starting a sampler, so a tile in the shade does
+          not become a second reason to read /proc/stat. Same exported + BIND_* pair
+          as the trigger tile, for the same reason: SystemUI is a different process.
+        -->
+        <service
+            android:name=".service.StatsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_gamecore"
+            android:label="@string/tile_stats_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!--
           The optional accessibility service that lets the volume-key shortcut work
           from inside another app.
 

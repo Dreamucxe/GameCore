@@ -16,8 +16,8 @@ android {
         applicationId = "com.gamecore"
         minSdk = 26
         targetSdk = 34
-        versionCode = 79
-        versionName = "5.16.0"
+        versionCode = 80
+        versionName = "5.17.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Room exports its schema so a future migration can be tested against the
@@ -141,6 +141,11 @@ dependencies {
     implementation(libs.security.crypto)
     implementation(libs.sqlcipher)
     implementation(libs.androidx.sqlite)
+
+    // Scheduled backups: WorkManager owns the weekly run across reboots and app
+    // updates, and DocumentFile writes into the SAF folder the user chose.
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.documentfile)
 
     implementation(libs.coroutines.android)
 

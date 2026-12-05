@@ -31,6 +31,10 @@
     <string name="channel_alerts_description">Warnings about device temperature, unusually fast battery drain, or a poor network connection during a session.</string>
     <string name="channel_intelligence_name">Performance recommendations</string>
     <string name="channel_intelligence_description">Optional results from offline analysis when a configured game starts.</string>
+    <string name="channel_backup_name">Scheduled backups</string>
+    <string name="channel_backup_description">Tells you when a scheduled backup could not be written. A successful backup is silent.</string>
+    <string name="tile_stats_label">GameCore stats</string>
+    <string name="tile_stats_no_reading">No recent reading</string>
 
     <!-- Foreground-service notifications -->
     <string name="notification_overlay_title">Overlay active</string>
@@ -47,6 +51,9 @@
     <string name="notification_replay_text">Keeping the last few seconds ready to save</string>
     <string name="notification_trigger_title">Shake trigger armed</string>
     <string name="notification_trigger_text">Shake twice to open the GameCore panel</string>
+    <string name="notification_backup_failed_title">Scheduled backup failed</string>
+    <string name="notification_backup_failed_folder">The backup folder is no longer available. Open Backup &amp; restore and choose it again.</string>
+    <string name="notification_backup_failed_write">GameCore could not write the backup file. Open Backup &amp; restore to try again.</string>
     <string name="notification_action_stop">Stop</string>
     <string name="notification_action_open">Open</string>
     <!-- The §C5 in-session poor-connection alert. The body is the reason the check found; this is the headline over it. -->

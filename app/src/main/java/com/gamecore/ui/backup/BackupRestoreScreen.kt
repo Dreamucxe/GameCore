@@ -5,7 +5,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -15,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -31,13 +35,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gamecore.core.common.Formatters
 import com.gamecore.core.i18n.LocalStrings
 import com.gamecore.core.i18n.Strings
+import com.gamecore.core.model.BackupSchedule
 import com.gamecore.data.repository.BackupPolicy
 import com.gamecore.data.repository.BackupPreview
 import com.gamecore.data.repository.RetentionStatus
 import com.gamecore.ui.components.ActionRow
 import com.gamecore.ui.components.ConfirmDialog
+import com.gamecore.ui.components.KeyValueRow
 import com.gamecore.ui.components.NavRow
 import com.gamecore.ui.components.NoteBanner
+import com.gamecore.ui.components.OnResume
 import com.gamecore.ui.components.PlainCard
 import com.gamecore.ui.components.ScreenBottomPadding
 import com.gamecore.ui.components.ScreenHeader
@@ -55,7 +62,8 @@ import com.gamecore.ui.settings.RETENTION_DAY_OPTIONS
  *
  * A sibling of `MacroEditorScreen` in its skeleton (a `LazyColumn` with the shared header, no `Scaffold`)
  * but not in its nature: there is no list to render and no live store to mirror, because a backup is an
- * action rather than a document. So the screen is three cards — back up, restore, retention — over a
+ * action rather than a document. So the screen is four cards — back up, scheduled backups, restore,
+ * retention — over a
  * plain-language account of exactly what a backup does and does not carry, and both destructive paths (the
  * replace restore and the explicit purge) are kept behind an explicit confirmation. A picked file is decoded
  * and counted *before* the confirmation, so the user confirms what is actually in the file rather than a
@@ -81,6 +89,16 @@ fun BackupRestoreScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.preview(uri, pendingPolicy)
     }
+
+    // The scheduled backup's folder, picked once and remembered through a persistable
+    // SAF grant. A cancelled pick returns null and leaves the current folder alone.
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) viewModel.setScheduleFolder(uri)
+    }
+
+    // Notification permission can be changed in Android settings while this screen is
+    // in the background; the failure-only note should reflect the state on return.
+    OnResume { viewModel.refreshNotifications() }
     val openFile: (BackupPolicy) -> Unit = { policy ->
         pendingPolicy = policy
         picker.launch(arrayOf(MIME_JSON))
@@ -113,6 +131,20 @@ fun BackupRestoreScreen(
         }
         item {
             BackUpCard(canAct = state.canAct, isBusy = state.isBusy, onExport = viewModel::export, modifier = padded)
+        }
+        item {
+            ScheduleCard(
+                schedule = state.schedule,
+                folderName = state.folderName,
+                notificationsEnabled = state.notificationsEnabled,
+                canAct = state.canAct && !state.scheduleBusy,
+                isBusy = state.scheduleBusy,
+                onEnabledChange = viewModel::setScheduleEnabled,
+                onChooseFolder = { folderPicker.launch(null) },
+                onIntervalChange = viewModel::setScheduleInterval,
+                onRunNow = { viewModel.runScheduledNow(strings) },
+                modifier = padded,
+            )
         }
         item {
             RestoreCard(
@@ -197,6 +229,101 @@ private fun BackUpCard(
             }
         }
     }
+}
+
+/**
+ * The scheduled half: a folder chosen once, a weekly run that survives reboots, and
+ * one notification only when a run fails.
+ *
+ * The folder row is a normal [NavRow] rather than a text field: a SAF tree is not a
+ * path a user can type, and the picker is the only way to grant it. The frequency
+ * dropdown offers daily, weekly and thirty-day runs; weekly is the stored default,
+ * so a user who only flips the switch gets the roadmap's cadence without opening it.
+ */
+@Composable
+private fun ScheduleCard(
+    schedule: BackupSchedule,
+    folderName: String?,
+    notificationsEnabled: Boolean,
+    canAct: Boolean,
+    isBusy: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onChooseFolder: () -> Unit,
+    onIntervalChange: (Int) -> Unit,
+    onRunNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    SectionCard(title = strings.backupScheduleTitle, modifier = modifier) {
+        Text(text = strings.backupScheduleExplanation, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = strings.backupScheduleEnable,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = schedule.enabled,
+                onCheckedChange = onEnabledChange,
+                enabled = canAct,
+            )
+        }
+        NavRow(
+            title = strings.backupScheduleFolder,
+            description = folderName ?: strings.backupScheduleNoFolder,
+            trailing = if (folderName == null) {
+                strings.backupScheduleChooseFolder
+            } else {
+                strings.backupScheduleChangeFolder
+            },
+            onClick = { if (canAct) onChooseFolder() },
+        )
+        DropdownRow(
+            title = strings.backupScheduleFrequency,
+            value = scheduleIntervalLabel(schedule.intervalDays, strings),
+            options = BackupSchedule.INTERVAL_OPTIONS,
+            label = { scheduleIntervalLabel(it, strings) },
+            onSelect = { if (canAct) onIntervalChange(it) },
+        )
+        KeyValueRow(
+            label = strings.backupScheduleLast,
+            value = schedule.lastSuccessAtMillis?.let { Formatters.dateTime(it) }
+                ?: strings.backupScheduleNever,
+        )
+        if (schedule.enabled && schedule.folderUri == null) {
+            Text(
+                text = strings.backupScheduleMissingFolder,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (schedule.enabled && !notificationsEnabled) {
+            Text(
+                text = strings.backupScheduleNotificationsOff,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        ActionRow {
+            Button(
+                onClick = onRunNow,
+                enabled = canAct && schedule.isReady,
+            ) {
+                Text(if (isBusy) strings.backupWriting else strings.backupScheduleRunNow)
+            }
+        }
+    }
+}
+
+/** The three frequency choices, with thirty days named rather than "monthly". */
+private fun scheduleIntervalLabel(days: Int, strings: Strings): String = when (days) {
+    1 -> strings.backupScheduleDaily
+    BackupSchedule.DEFAULT_INTERVAL_DAYS -> strings.backupScheduleWeekly
+    BackupSchedule.MAX_INTERVAL_DAYS -> strings.backupScheduleMonthly
+    else -> Formatters.count(days, strings.countDay, strings.countDays)
 }
 
 /**
