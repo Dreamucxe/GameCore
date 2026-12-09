@@ -35,6 +35,27 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 81,
+            versionName = "5.18.0",
+            date = "2026-12-09",
+            features = listOf(
+                FeatureNote(
+                    "Faster start",
+                    "The opening cover now stays for 0.3 seconds at its shortest instead of 0.9, " +
+                        "and its mark settles within that beat. Later launches also stop re-reading " +
+                        "and re-hashing every bundled plugin: the first launch after an install or " +
+                        "update verifies them, and the next reuses that verified result.",
+                ),
+                FeatureNote(
+                    "Clearer words",
+                    "The longest explanations in Setup, Backup, Sessions and Permissions are " +
+                        "shorter and use plainer language. All 51 languages were updated together, " +
+                        "and the facts are unchanged: what stays on the device, what a restore " +
+                        "replaces, and what each permission is for.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 80,
             versionName = "5.17.0",
             date = "2026-12-05",

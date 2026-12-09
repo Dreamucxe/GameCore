@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 5.17.0" src="https://img.shields.io/badge/version-5.17.0-7C5CFF?style=flat-square">
+  <img alt="Version 5.18.0" src="https://img.shields.io/badge/version-5.18.0-7C5CFF?style=flat-square">
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="No root required" src="https://img.shields.io/badge/No%20root-required-2EA043?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/No%20telemetry-offline-FF8FB1?style=flat-square">
@@ -18,7 +18,7 @@
 <p align="center"><sub><strong>No root</strong> · <strong>No account</strong> · <strong>No backend</strong> · <strong>No analytics</strong> · <strong>Sideload only</strong></sub></p>
 
 <p align="center">
-  <a href="#whats-new-in-5170">What's new in 5.17.0</a> ·
+  <a href="#whats-new-in-5180">What's new in 5.18.0</a> ·
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#install">Install</a> ·
@@ -31,6 +31,20 @@
 
 > [!IMPORTANT]
 > **The rule:** if GameCore cannot measure it, it says so. A missing reading is shown as *unavailable*, with the reason — never as a zero, an estimate, or a green checkmark.
+
+## What's new in 5.18.0
+
+**Released 9 December 2026.** A faster launch, and shorter explanations in the places that needed
+them most.
+
+| Change | What it does |
+| :--- | :--- |
+| **Shorter opening cover** | The startup mark now stays for 0.3 seconds at minimum instead of 0.9, and its entrance finishes inside that beat. It still waits for a slow plugin load rather than uncovering a half-applied theme. |
+| **No repeat plugin hash** | Bundled plugins are signed into the APK, so their digest cannot change until the app does. GameCore now reuses the verified digest on later launches; the first launch after an install or update still does the full scan. |
+| **Clearer copy** | 25 of the longest, most technical explanations in Setup, Backup, Sessions and Permissions are 29% shorter and use plainer words. Every changed line was retranslated into all 50 other languages, with every key unchanged. |
+
+The optimization touches no monitoring flow: no sampler starts earlier or polls more often, and the
+shortened cover still respects the animations setting and the 4.5-second ceiling.
 
 ## What's new in 5.17.0
 
@@ -143,11 +157,11 @@ No behaviour changed in the 5.13.0 features themselves.
 
 | | |
 | :--- | :--- |
-| **Latest release** | 5.17.0 · 5 December 2026 |
+| **Latest release** | 5.18.0 · 9 December 2026 |
 | **Platform** | Android 8.0+ (API 26) · `arm64-v8a` / `armeabi-v7a` |
 | **Built with** | Kotlin 2.0.21 · Jetpack Compose · Material 3 · Hilt · Room + SQLCipher |
-| **Codebase** | 1,208 Kotlin source files · roughly 310,000 lines (app, SDK, Studio) |
-| **Tests** | 293 JVM test classes · 3,381 tests · no emulator required |
+| **Codebase** | 1,217 Kotlin source files · roughly 310,000 lines (app, SDK, Studio) |
+| **Tests** | 294 JVM test classes · 3,387 tests · no emulator required |
 | **Plugins** | 761 curated packages, 748 themes · 268 bundled, 254 themes |
 | **Network** | One optional, payload-free TCP latency probe · no backend |
 | **License** | MIT |
@@ -1089,8 +1103,8 @@ signing key is not blocked — but an unsigned APK will not install on a device.
 
 The unit tests are deliberately written against the pure, Android-free seams: the geometry,
 the formatters, the sanitizer, the command builder, the aggregators, the state reducers, the
-per-session latency fold, and every word the shareable card is allowed to print. 293 test
-classes, 3,381 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
+per-session latency fold, and every word the shareable card is allowed to print. 294 test
+classes, 3,387 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
 
 ---
 

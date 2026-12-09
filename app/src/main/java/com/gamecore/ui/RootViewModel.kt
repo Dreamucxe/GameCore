@@ -106,9 +106,9 @@ class RootViewModel @Inject constructor(
      *
      * Starts true so the cover is present on the very first frame, and turns false on the first of:
      * [STARTUP_MASK_MIN_MILLIS] after the ViewModel was built, [STARTUP_MASK_MAX_MILLIS] if plugins
-     * are still not loaded, or an explicit [dismissStartupMask]. The minimum is what makes the mark
-     * readable rather than a flicker on a device whose packages were already warm; the maximum keeps
-     * a corrupt or enormous plugin install from turning a cover into a hang. The style itself is
+     * are still not loaded, or an explicit [dismissStartupMask]. The minimum is a deliberate beat
+     * rather than a flicker on a device whose packages were already warm; the maximum keeps a
+     * corrupt or enormous plugin install from turning a cover into a hang. The style itself is
      * applied by the shell — an [com.gamecore.core.model.StartupAnimationStyle.OFF] choice draws
      * nothing even while this is true, which is also what stops it flashing one frame while the
      * setting is read.
@@ -301,10 +301,11 @@ class RootViewModel @Inject constructor(
         /**
          * How long the cover stays even when everything is already loaded.
          *
-         * Long enough for the mark's entrance and one orbit segment to read as a deliberate opening
-         * rather than a flicker; short enough that a warm launch is not measurably slower for it.
+         * Long enough for the mark's 200 ms entrance to read as a deliberate opening rather than a
+         * flicker; short enough that a warm launch is not held behind a decorative pause. The cover
+         * still stays for the whole plugin load when that is slower, up to the maximum below.
          */
-        const val STARTUP_MASK_MIN_MILLIS = 900L
+        const val STARTUP_MASK_MIN_MILLIS = 300L
 
         /**
          * The longest the cover waits for [PluginRegistry.isLoaded].

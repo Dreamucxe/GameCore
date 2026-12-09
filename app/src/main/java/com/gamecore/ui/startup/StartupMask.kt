@@ -61,8 +61,9 @@ import kotlin.math.sin
  * The cover exists for two concrete first-frame problems rather than for decoration. Home can draw
  * its 3D metric instruments for one frame before the stored `show3DHomeStats` preference arrives and
  * then snap to the configured 2D cards; and a plugin theme, its glass material and its icon can only
- * arrive after the registry has read every installed package, which costs seconds on a large install.
- * A launch therefore has a short window in which the app is visibly assembling itself. This covers
+ * arrive after the registry has read every installed package, which costs seconds on the first launch
+ * after an install or update. A launch therefore has a short window in which the app is visibly
+ * assembling itself. This covers
  * that window and gives it a deliberate opening instead of a flash.
  *
  * Three composition styles share one layout so switching style changes the mood, not the screen:
@@ -136,10 +137,11 @@ fun StartupMask(
     )
 
     // The mark arrives rather than appearing: one short scale-and-fade on the cover's own first
-    // frames. A zero-length spec when motion is off means the first drawn frame is already settled.
+    // frames, finished inside the cover's 300 ms floor. A zero-length spec when motion is off means
+    // the first drawn frame is already settled.
     val entrance = remember { androidx.compose.animation.core.Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(motion) {
-        if (motion) entrance.animateTo(1f, tween(durationMillis = 520))
+        if (motion) entrance.animateTo(1f, tween(durationMillis = 200))
     }
 
     Box(

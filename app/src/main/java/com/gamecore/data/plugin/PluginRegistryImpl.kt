@@ -1,6 +1,7 @@
 package com.gamecore.data.plugin
 
 import android.content.Context
+import com.gamecore.BuildConfig
 import com.gamecore.core.common.IoDispatcher
 import com.gamecore.core.common.TextSanitizer
 import com.gamecore.core.plugin.ActiveDashboardWidget
@@ -82,7 +83,9 @@ import javax.inject.Singleton
  *     describes it.
  *  2. **A bundled plugin goes through the same codecs**, parsed out of `assets/plugins/<dir>/` rather
  *     than a zip. "We shipped it" is not a security property, and a bundled example that skipped
- *     validation would be the one package in the system nobody checks.
+ *     validation would be the one package in the system nobody checks. The one memoised value is the
+ *     digest of those immutable APK assets, and only for the exact version code and APK timestamp that
+ *     produced it — a different build is a miss, and the manifest is still decoded on every launch.
  *  3. **The plugin id is validated before it becomes a file name.** The id *is* the file name, so an
  *     id that escapes the directory is a path traversal with the user's own storage on the other side
  *     of it. [TextSanitizer.validatePackageName] decides, and a failure is a refusal, never a cleanup.
@@ -346,7 +349,24 @@ class PluginRegistryImpl @Inject constructor(
 
     private fun readBundled(): List<PluginRecord> {
         val directories = runCatching { context.assets.list(ASSET_ROOT) }.getOrNull() ?: emptyArray()
-        return directories.mapNotNull { runCatching { readBundledPlugin(it) }.getOrNull() }
+        val stamp = bundledCacheStamp()
+        val cached = stamp?.let(::readBundledDigestCache).orEmpty()
+        val computed = HashMap<String, String>()
+
+        val records = directories.mapNotNull { directory ->
+            runCatching { readBundledPlugin(directory, cached[directory]) }
+                .getOrNull()
+                ?.also { read ->
+                    if (read.digestComputed) computed[directory] = read.record.sha256
+                }
+                ?.record
+        }
+
+        if (stamp != null && computed.isNotEmpty()) {
+            // Drop entries for directories the APK no longer carries; keep the hit ones untouched.
+            writeBundledDigestCache(stamp, cached.filterKeys { it in directories } + computed)
+        }
+        return records
     }
 
     /**
@@ -356,8 +376,13 @@ class PluginRegistryImpl @Inject constructor(
      * disagreement [PluginPackageLoader] rejects a zip for. A broken bundled plugin simply does not
      * appear, because there is nothing the user could do about one, and `BundledPluginsTest` is the
      * gate that stops a broken one shipping in the first place.
+     *
+     * [cachedDigest] is used only when it was stored for this exact APK stamp. In that case the section
+     * bytes are the ones already hashed, so the digest is reused and the manifest is still decoded and
+     * validated below. A hit skips only the thousands of section reads that made startup slow; any
+     * doubt about the APK has already invalidated the cache before this function is called.
      */
-    private fun readBundledPlugin(directory: String): PluginRecord? {
+    private fun readBundledPlugin(directory: String, cachedDigest: String?): BundledRead? {
         val base = "$ASSET_ROOT/$directory"
         val manifestBytes = readAsset("$base/${PluginPackageLoader.MANIFEST_ENTRY}") ?: return null
         val manifest = when (val decoded = PluginManifestCodec.decode(manifestBytes.toString(Charsets.UTF_8))) {
@@ -366,19 +391,70 @@ class PluginRegistryImpl @Inject constructor(
         }
         if (TextSanitizer.validatePackageName(manifest.id) == null) return null
 
-        val entries = mutableListOf(PluginPackageLoader.MANIFEST_ENTRY to manifestBytes)
-        for (section in manifest.declares) {
-            val sectionEntries = bundledSectionEntries(base, section)
-            if (sectionEntries.isEmpty()) return null
-            entries += sectionEntries
+        val digest: String
+        if (cachedDigest != null) {
+            digest = cachedDigest
+        } else {
+            val entries = mutableListOf(PluginPackageLoader.MANIFEST_ENTRY to manifestBytes)
+            for (section in manifest.declares) {
+                val sectionEntries = bundledSectionEntries(base, section)
+                if (sectionEntries.isEmpty()) return null
+                entries += sectionEntries
+            }
+            digest = digestOf(entries)
         }
-        return PluginRecord(
-            manifest = manifest,
-            sha256 = digestOf(entries),
-            source = PluginSource.Asset(base),
-            // A bundled plugin has no file of its own; the APK it arrived in is the only date there is.
-            installedAtMillis = apkModifiedMillis(),
+        return BundledRead(
+            record = PluginRecord(
+                manifest = manifest,
+                sha256 = digest,
+                source = PluginSource.Asset(base),
+                // A bundled plugin has no file of its own; the APK it arrived in is the only date there is.
+                installedAtMillis = apkModifiedMillis(),
+            ),
+            digestComputed = cachedDigest == null,
         )
+    }
+
+    /** One bundled read, plus whether its digest had to be computed rather than read from the cache. */
+    private data class BundledRead(
+        val record: PluginRecord,
+        val digestComputed: Boolean,
+    )
+
+    /**
+     * The cache key, or null when the platform cannot give a stable APK date.
+     *
+     * A zero date is not evidence of anything, and treating it as a key would let two different APKs
+     * share a cache. The version code is included beside it because an in-place reinstall can preserve
+     * a file timestamp, while a published update always changes the version code.
+     */
+    private fun bundledCacheStamp(): BundledPluginDigestCache.Stamp? {
+        val apkMillis = apkModifiedMillis()
+        if (apkMillis <= 0L) return null
+        return BundledPluginDigestCache.Stamp(BuildConfig.VERSION_CODE, apkMillis)
+    }
+
+    private fun readBundledDigestCache(stamp: BundledPluginDigestCache.Stamp): Map<String, String> =
+        runCatching {
+            val file = File(context.cacheDir, BundledPluginDigestCache.FILE_NAME)
+            if (!file.isFile || file.length() > MAX_DIGEST_CACHE_BYTES) return@runCatching emptyMap()
+            BundledPluginDigestCache.parse(file.readText(), stamp)
+        }.getOrDefault(emptyMap())
+
+    /** Best-effort and atomic: a failed write leaves the previous cache in place and changes nothing. */
+    private fun writeBundledDigestCache(
+        stamp: BundledPluginDigestCache.Stamp,
+        digests: Map<String, String>,
+    ) {
+        runCatching {
+            val file = File(context.cacheDir, BundledPluginDigestCache.FILE_NAME)
+            val temp = File(file.parentFile, "${file.name}.tmp")
+            temp.writeText(BundledPluginDigestCache.format(stamp, digests))
+            if (!temp.renameTo(file)) {
+                file.writeText(temp.readText())
+                temp.delete()
+            }
+        }
     }
 
     /**
@@ -1676,6 +1752,9 @@ class PluginRegistryImpl @Inject constructor(
         const val PACKAGE_EXTENSION = ".gcplugin"
 
         const val READ_CHUNK_BYTES = 64 * 1024
+
+        /** Far above the ~30 KB a full bundled digest list needs; a larger file is damaged, not useful. */
+        const val MAX_DIGEST_CACHE_BYTES = 1_048_576L
 
         // The manifest codec's own caps, re-applied where the strings enter InstalledPlugin.
         const val MAX_NAME_LENGTH = 64
