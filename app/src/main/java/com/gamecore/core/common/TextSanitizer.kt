@@ -67,8 +67,10 @@ object TextSanitizer {
         val stripped = stripDangerousCharacters(raw, allowNewlines = true)
         val limited = limitCombiningMarks(stripped)
         // Three or more consecutive blank lines serve no purpose and let a short
-        // note push everything else off a card.
-        val collapsed = limited.replace(Regex("\n{3,}"), "\n\n")
+        // note push everything else off a card. Compiled once: this runs for four
+        // fields of every plugin on each publish(), and a fresh Regex per call
+        // re-parses the same pattern hundreds of times at startup.
+        val collapsed = limited.replace(BLANK_LINES, "\n\n")
         return truncate(collapsed, maxLength)
     }
 
@@ -209,6 +211,9 @@ object TextSanitizer {
     }
 
     private val WHITESPACE_RUN = Regex("\\s+")
+
+    /** Three or more consecutive blank lines, collapsed to one in [sanitizeMultiline]. */
+    private val BLANK_LINES = Regex("\n{3,}")
 
     /**
      * The Android package-name grammar: dot-separated segments, each starting with a

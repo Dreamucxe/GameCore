@@ -13,6 +13,11 @@ package com.gamecore.data.plugin
  * rewrites the cache. Manifests are still decoded and validated on every launch; only the section
  * bytes' digest is reused.
  *
+ * The file lives in the app's `filesDir`, not `cacheDir`: the point of the cache is to avoid re-reading
+ * the APK's assets on every launch, and `cacheDir` is evicted under storage pressure, which would quietly
+ * turn every launch back into a full scan. Moving it changes durability only; the stamp check below is
+ * what keeps it honest, and it is still never a trust boundary.
+ *
  * It is a cache, never a trust boundary: nothing here can make a manifest valid, and a miss merely
  * costs what every launch used to cost.
  */

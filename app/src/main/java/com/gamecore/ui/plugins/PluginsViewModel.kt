@@ -208,8 +208,10 @@ class PluginsViewModel @Inject constructor(
                 }
                 .distinctUntilChanged()
                 .collectLatest { packages ->
+                    // themeOf reads only the theme section; sectionsOf would also unzip and parse the
+                    // rules, overlay module, settings and screens that this swatch never draws.
                     themePreviews.value = packages.mapNotNull { (id, sha256) ->
-                        registry.sectionsOf(id)?.theme?.let { theme ->
+                        registry.themeOf(id)?.let { theme ->
                             id to ThemePreview(sha256 = sha256, theme = theme)
                         }
                     }.toMap()
@@ -266,7 +268,17 @@ class PluginsViewModel @Inject constructor(
                 )
             }.collect { fromRegistry.value = it }
         }
-        refresh()
+        // StartupCoordinator refreshes the registry once at app start, and the registry's flows are hot
+        // singletons that survive this screen, so on every later entry the data is already current:
+        // re-reading here would rescan every package on disk (Keystore preload, asset reads, a full
+        // unzip-and-validate per sideloaded plugin) before the screen could draw. Only a cold registry
+        // — no other screen has loaded plugins in this process — needs the read now. The Refresh
+        // button stays the deliberate rescan for changes made behind the app's back.
+        if (registry.isLoaded.value) {
+            refreshHealth()
+        } else {
+            refresh()
+        }
     }
 
     /**

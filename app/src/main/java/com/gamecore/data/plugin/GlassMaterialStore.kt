@@ -68,12 +68,21 @@ class GlassMaterialStore @Inject constructor(
      * Null is the common case and covers three different situations the UI does not have to tell
      * apart: no plugin theme selected, a theme that carries no `glass` block, and a block whose
      * every quantity has been faded to its floor. All three mean "GameCore is not wearing glass".
+     *
+     * [PluginRegistry.isLoaded] is part of the combine, not the value: resolving a block reads the
+     * plugin's `settings.json` through [PluginRegistry.sectionsOf], which looks the plugin up in the
+     * registry's records. The theme itself can arrive before those records exist (the registry
+     * publishes the selected theme first so the first frames are already themed), and a resolve
+     * against an empty registry would settle on "no control" — a state the equal theme value would
+     * never correct, because `mapLatest` only runs when an input changes. Keying on the loaded flag
+     * re-resolves once the full catalogue is in place, which is when `sectionsOf` can answer.
      */
-    val state: StateFlow<GlassControl?> = combine(registry.activeTheme, written) { active, written ->
-        active to written
-    }
-        .mapLatest { (active, written) -> resolve(active, written) }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    val state: StateFlow<GlassControl?> =
+        combine(registry.activeTheme, registry.isLoaded, written) { active, _, written ->
+            active to written
+        }
+            .mapLatest { (active, written) -> resolve(active, written) }
+            .stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
      * Moves the control to [fraction] — a 0..1 position on the slider — and reports whether the

@@ -287,6 +287,24 @@ interface PluginRegistry {
     /** True once the first load from disk has finished, so the UI can tell "none" from "not yet read". */
     val isLoaded: StateFlow<Boolean>
 
+    /**
+     * Whether the appearance the first frame will use has been decided.
+     *
+     * This is deliberately **not** [isLoaded]. [isLoaded] means the whole catalogue has been read,
+     * which the plugin list, the overlay resolver and the widget resolver need — but the first frame
+     * needs none of them: it needs to know whether a plugin theme applies. This flips as soon as that
+     * question is answered, either because the selected theme has been read and published or because
+     * it is known that no plugin theme applies.
+     *
+     * The startup cover gates on this rather than on the catalogue, so a user with no plugin theme
+     * does not wait for a scan that changes nothing they can see, and a user with one sees it as soon
+     * as it is read instead of when the last plugin has been looked at.
+     *
+     * Defaults to [isLoaded] so an implementation that has nothing faster to offer — and every test
+     * fake that does not model the distinction — keeps the conservative behaviour.
+     */
+    val appearanceReady: StateFlow<Boolean> get() = isLoaded
+
     /** Reads bundled and sideloaded plugins from disk. Safe to call more than once. */
     suspend fun refresh()
 

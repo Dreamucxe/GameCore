@@ -186,10 +186,21 @@ class RootViewModel @Inject constructor(
         // The startup cover's clock. Launched first so the minimum and the readiness wait overlap:
         // a warm launch that loads plugins in 50 ms still shows the mark for the full minimum, and a
         // cold one that takes seconds does not add the minimum on top of the load time.
+        //
+        // It waits for the *appearance*, not the whole catalogue: once the selected plugin theme has
+        // been read, or it is known that none applies, the frame behind the cover is final and there
+        // is nothing left to hide. The maximum stays as a backstop for a registry that never reports
+        // (a stalled Keystore open, a scan that failed), not as the normal path.
         viewModelScope.launch {
             val minimum = launch { delay(STARTUP_MASK_MIN_MILLIS) }
             withTimeoutOrNull(STARTUP_MASK_MAX_MILLIS) {
-                plugins.isLoaded.first { it }
+                combine(plugins.appearanceReady, plugins.isLoaded, preferences.appearanceSchedule) { ready, loaded, schedule ->
+                    // A schedule that can name a plugin theme is only resolved once the installed plugins
+                    // are known, so lifting the cover before that would show the manual theme and then
+                    // replace it a moment later. Every other schedule — disabled, GameCore's own theme,
+                    // a dashboard-only override — cannot change what the first frame looks like.
+                    ready && (loaded || !schedule.namesPluginTheme())
+                }.first { it }
             }
             minimum.join()
             startupMaskVisibleState.value = false
@@ -308,11 +319,13 @@ class RootViewModel @Inject constructor(
         const val STARTUP_MASK_MIN_MILLIS = 300L
 
         /**
-         * The longest the cover waits for [PluginRegistry.isLoaded].
+         * The longest the cover waits for [PluginRegistry.appearanceReady].
          *
          * Chosen above the 3–4 second settle a large install costs on the slowest supported devices,
          * and below the point where a user would reasonably call the app hung. After this the app is
          * shown as it is; a plugin theme that arrives later still applies, exactly as it does today.
+         * It is a backstop now, not the expected wait: the theme is read before the catalogue, so a
+         * normal launch reports ready inside the cover's minimum.
          */
         const val STARTUP_MASK_MAX_MILLIS = 4_500L
     }

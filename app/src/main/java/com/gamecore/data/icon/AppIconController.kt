@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The one thing that answers "which icon should the launcher be showing?" and makes it so.
@@ -82,10 +83,19 @@ class AppIconController @Inject constructor(
      * user sees is the one the system has, not the one we wrote down.
      */
     suspend fun reconcile(): State = withContext(io) {
+        // activeIcon is empty until the registry has read the catalogue, and reading it before that
+        // would look exactly like "the plugin that offered this icon is gone" — which the branch
+        // below would answer by deleting the user's choice. So wait for that read, but never hold the
+        // launcher icon hostage to a registry that failed to load: past the bound the pass runs as
+        // before, minus the reset.
+        val catalogueRead =
+            withTimeoutOrNull(WAIT_FOR_CATALOGUE_MILLIS) { registry.isLoaded.first { it } } != null
         val accepted = registry.activeIcon.first()
         // A request that no longer resolves is dropped rather than left in storage looking like the
         // user's choice.
-        if (store.selectedIconPluginId() != null && accepted == null) registry.resetToPluginIcon()
+        if (catalogueRead && store.selectedIconPluginId() != null && accepted == null) {
+            registry.resetToPluginIcon()
+        }
         val target = accepted?.spec?.slot ?: store.selectedIconSlot()
         applier.apply(target)
         refresh()
@@ -132,5 +142,16 @@ class AppIconController @Inject constructor(
         val bytes = registry.iconArtwork(pluginId) ?: return@withContext AppIconApplier.PinResult.Unreadable
         val label = offer.spec.label ?: offer.pluginName
         applier.pinArtwork(bytes, label)
+    }
+
+    private companion object {
+        /**
+         * How long [reconcile] waits for the registry's first catalogue read.
+         *
+         * Long enough for a scan on a slow phone, short enough that a record that failed to load does
+         * not leave the launcher icon unapplied for the session. It bounds a wait, not a job: past it
+         * the pass proceeds and skips the reset it cannot justify.
+         */
+        const val WAIT_FOR_CATALOGUE_MILLIS = 8_000L
     }
 }

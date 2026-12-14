@@ -131,6 +131,21 @@ data class AppearanceSchedule(
     fun overrideFor(packageName: String?): GameAppearanceOverride? =
         packageName?.let { pkg -> gameOverrides.firstOrNull { it.packageName == pkg } }
 
+    /**
+     * Whether this schedule could ever put a *plugin* theme in force.
+     *
+     * The startup cover asks this before lifting on a theme read before the catalogue: a schedule can
+     * only be resolved once the installed plugins are known (its targets are filtered against what is
+     * actually available), so for a schedule that names a plugin theme the appearance is not final
+     * until the scan finishes. A schedule that only names GameCore's own theme, or only a dashboard,
+     * cannot replace the plugin theme and does not delay the cover.
+     */
+    fun namesPluginTheme(): Boolean =
+        enabled && (
+            windows.any { it.theme is ThemeTarget.Plugin } ||
+                gameOverrides.any { it.theme is ThemeTarget.Plugin }
+            )
+
     companion object {
         const val MAX_WINDOWS = 8
         const val MAX_GAME_OVERRIDES = 32

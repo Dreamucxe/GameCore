@@ -35,6 +35,26 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 82,
+            versionName = "5.18.1",
+            date = "2026-12-13",
+            features = listOf(
+                FeatureNote(
+                    "The plugin theme arrives at once",
+                    "A plugin theme used to wait for GameCore to read the whole plugin library " +
+                        "first, which could take seconds and kept the phone busy. The theme you " +
+                        "picked is now read on its own before that, and the rest of the library " +
+                        "loads behind it.",
+                ),
+                FeatureNote(
+                    "Less work every launch",
+                    "GameCore's built-in plugins no longer need reading again from scratch on each " +
+                        "start, and the record of what was already checked is kept somewhere the " +
+                        "system will not clear when storage runs low.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 81,
             versionName = "5.18.0",
             date = "2026-12-09",

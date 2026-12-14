@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 5.18.0" src="https://img.shields.io/badge/version-5.18.0-7C5CFF?style=flat-square">
+  <img alt="Version 5.18.1" src="https://img.shields.io/badge/version-5.18.1-7C5CFF?style=flat-square">
   <img alt="Android 8.0 or newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="No root required" src="https://img.shields.io/badge/No%20root-required-2EA043?style=flat-square">
   <img alt="No telemetry" src="https://img.shields.io/badge/No%20telemetry-offline-FF8FB1?style=flat-square">
@@ -18,7 +18,7 @@
 <p align="center"><sub><strong>No root</strong> · <strong>No account</strong> · <strong>No backend</strong> · <strong>No analytics</strong> · <strong>Sideload only</strong></sub></p>
 
 <p align="center">
-  <a href="#whats-new-in-5180">What's new in 5.18.0</a> ·
+  <a href="#whats-new-in-5181">What's new in 5.18.1</a> ·
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#install">Install</a> ·
@@ -31,6 +31,20 @@
 
 > [!IMPORTANT]
 > **The rule:** if GameCore cannot measure it, it says so. A missing reading is shown as *unavailable*, with the reason — never as a zero, an estimate, or a green checkmark.
+
+## What's new in 5.18.1
+
+**Released 13 December 2026.** The plugin theme no longer waits for the plugin library, and a launch
+does much less work.
+
+| Change | What it does |
+| :--- | :--- |
+| **The theme comes first** | The plugin theme you picked is read on its own before the rest of the library, so the first frame after the cover already wears it. Previously the theme was applied only after every bundled plugin had been read — seconds of work on a phone, more when the APK update had invalidated its cache. The full library still loads behind it. |
+| **Far fewer file reads** | A cold scan no longer probes 530 single-file sections for directories that can never exist, and it reads several plugins at a time instead of one. The opening cover now waits for the *appearance* to be decided rather than for the whole library, with the 4.5-second ceiling kept as a backstop. |
+| **Caches that survive** | The plugin digest and the new id-to-directory map live in the app's own storage instead of the cache directory, which Android may clear when storage is low. A cleared cache used to turn every launch back into a full scan. |
+
+No monitoring flow changes: no sampler starts earlier or polls more often, and the cover still honours
+the animations setting.
 
 ## What's new in 5.18.0
 
@@ -157,11 +171,11 @@ No behaviour changed in the 5.13.0 features themselves.
 
 | | |
 | :--- | :--- |
-| **Latest release** | 5.18.0 · 9 December 2026 |
+| **Latest release** | 5.18.1 · 13 December 2026 |
 | **Platform** | Android 8.0+ (API 26) · `arm64-v8a` / `armeabi-v7a` |
 | **Built with** | Kotlin 2.0.21 · Jetpack Compose · Material 3 · Hilt · Room + SQLCipher |
-| **Codebase** | 1,217 Kotlin source files · roughly 310,000 lines (app, SDK, Studio) |
-| **Tests** | 294 JVM test classes · 3,387 tests · no emulator required |
+| **Codebase** | 1,219 Kotlin source files · roughly 310,000 lines (app, SDK, Studio) |
+| **Tests** | 295 JVM test classes · 3,393 tests · no emulator required |
 | **Plugins** | 761 curated packages, 748 themes · 268 bundled, 254 themes |
 | **Network** | One optional, payload-free TCP latency probe · no backend |
 | **License** | MIT |
@@ -1103,8 +1117,8 @@ signing key is not blocked — but an unsigned APK will not install on a device.
 
 The unit tests are deliberately written against the pure, Android-free seams: the geometry,
 the formatters, the sanitizer, the command builder, the aggregators, the state reducers, the
-per-session latency fold, and every word the shareable card is allowed to print. 294 test
-classes, 3,387 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
+per-session latency fold, and every word the shareable card is allowed to print. 295 test
+classes, 3,393 tests. No mocking framework, no Robolectric, no emulator — the suite runs on any JDK.
 
 ---
 
