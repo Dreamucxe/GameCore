@@ -187,6 +187,29 @@ object ServiceNotifications {
             .build()
 
     /**
+     * The screen-read sampler's notification.
+     *
+     * A fourth near-twin, and its wording has the same job as the others: the projection is live, so the
+     * user is owed a sentence saying what it is for. "Recording screen" here would be false — nothing is
+     * written, and the only pixels that leave the capture surface are the two small strips around the
+     * game's own counters. The Stop action ends the reader and lets the projection go.
+     */
+    fun screenRead(context: Context, stop: PendingIntent): Notification =
+        NotificationCompat.Builder(context, NotificationChannels.SCREEN_READ)
+            .setSmallIcon(R.drawable.ic_stat_gamecore)
+            .setContentTitle(context.getString(R.string.notification_screen_read_title))
+            .setContentText(context.getString(R.string.notification_screen_read_text))
+            .setContentIntent(openApp(context))
+            .setOngoing(true)
+            .setSilent(true)
+            .setLocalOnly(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(0, context.getString(R.string.notification_action_stop), stop)
+            .build()
+
+    /**
      * A thermal or battery warning.
      *
      * Not tied to a service and therefore dismissible, auto-cancelling, and `BigTextStyle` — the whole

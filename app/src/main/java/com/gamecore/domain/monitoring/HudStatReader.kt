@@ -1,5 +1,6 @@
 package com.gamecore.domain.monitoring
 
+import com.gamecore.core.common.DataSource
 import com.gamecore.core.common.Formatters
 import com.gamecore.core.common.Observed
 import com.gamecore.core.common.unavailabilityText
@@ -8,6 +9,7 @@ import com.gamecore.core.model.HudStat
 import com.gamecore.core.model.NetworkTransport
 import com.gamecore.core.model.PerformanceSnapshot
 import com.gamecore.core.model.ThermalClassifier
+import com.gamecore.core.screenread.ScreenReadValues
 import com.gamecore.domain.network.compactNetworkLine
 import com.gamecore.domain.network.wifiBand
 
@@ -27,6 +29,14 @@ data class StatReading(
     val stat: HudStat,
     val value: String?,
     val reason: String? = null,
+    /**
+     * Where the figure came from when it is not the obvious first-party source for that stat.
+     *
+     * Only screen-read values set it today. It exists so a renderer, an export or a report can say "the
+     * game drew this" without re-deriving it from the stat's name, and so no future code can quietly
+     * average it into a [DataSource.DUMPSYS_SHIZUKU] or frame-timing series.
+     */
+    val source: DataSource? = null,
 ) {
     val isAvailable: Boolean get() = value != null
 
@@ -76,22 +86,38 @@ object HudStatReader {
         snapshot: PerformanceSnapshot?,
         sessionElapsedMillis: Long? = null,
         nowMillis: Long = System.currentTimeMillis(),
-    ): List<StatReading> = stats.map { read(it, snapshot, sessionElapsedMillis, nowMillis) }
+        screenRead: ScreenReadValues? = null,
+    ): List<StatReading> =
+        stats.map { read(it, snapshot, sessionElapsedMillis, nowMillis, screenRead) }
 
     fun read(
         stat: HudStat,
         snapshot: PerformanceSnapshot?,
         sessionElapsedMillis: Long? = null,
         nowMillis: Long = System.currentTimeMillis(),
+        screenRead: ScreenReadValues? = null,
     ): StatReading {
-        // The clock and the session timer do not come from the sampler, so they work before the
-        // first sample lands — which is what the user sees in the first two seconds of a session.
+        // The clock, the session timer and the screen-read pair do not come from the sampler, so they
+        // work before the first sample lands — which is what the user sees in the first second of a
+        // session, and the only moment a calibration is being tested.
         when (stat) {
             HudStat.CLOCK -> return StatReading(stat, Formatters.clockTime(nowMillis))
             HudStat.SESSION_DURATION -> return StatReading(
                 stat = stat,
                 value = sessionElapsedMillis?.let(Formatters::duration),
                 reason = if (sessionElapsedMillis == null) "No session is being recorded." else null,
+            )
+            HudStat.SCREEN_READ_FPS -> return screenReadValue(
+                stat,
+                screenRead?.fps?.toString(),
+                screenRead?.reason,
+                screenRead != null,
+            )
+            HudStat.SCREEN_READ_PING -> return screenReadValue(
+                stat,
+                screenRead?.ping?.toString(),
+                screenRead?.reason,
+                screenRead != null,
             )
             else -> Unit
         }
@@ -139,9 +165,41 @@ object HudStatReader {
             // battery-second seam the button and pill dots use, so all three thermal read-outs agree.
             HudStat.THERMAL_STATUS -> StatReading(stat, ThermalClassifier.classify(snapshot).label)
             // Handled above, before the snapshot was required.
-            HudStat.CLOCK, HudStat.SESSION_DURATION -> StatReading(stat, null, "Unreachable.")
+            HudStat.CLOCK, HudStat.SESSION_DURATION,
+            HudStat.SCREEN_READ_FPS, HudStat.SCREEN_READ_PING,
+            -> StatReading(stat, null, "Unreachable.")
         }
     }
+
+    /**
+     * One half of the screen-read pair.
+     *
+     * The source is set even when the value is missing, so a surface can say "on-screen FPS" and show the
+     * reader's reason rather than the generic sampler wait. A value is never borrowed from the platform
+     * frame rate or the network probe when the game's number is unavailable: that would be reporting a
+     * measurement the game did not make.
+     */
+    private fun screenReadValue(
+        stat: HudStat,
+        value: String?,
+        reason: String?,
+        seen: Boolean,
+    ): StatReading = StatReading(
+        stat = stat,
+        value = value,
+        // A pair where only one counter agreed has no reason of its own for the other half; saying
+        // "no calibration" there would be false, because a calibration exists and is being read.
+        reason = if (value == null) {
+            reason ?: if (seen) {
+                "No agreed reading from the calibrated area."
+            } else {
+                "No calibration is active for this game."
+            }
+        } else {
+            null
+        },
+        source = DataSource.SCREEN_READ,
+    )
 
     /**
      * The §C composite network line: transport, Wi-Fi band, signal and the last latency, joined by

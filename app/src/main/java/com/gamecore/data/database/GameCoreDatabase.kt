@@ -96,6 +96,13 @@ import androidx.room.RoomDatabase
  * transaction in [ActionsDao.deleteProfileCascade], matching the config tables' discipline.
  * [GameCoreMigrations.MIGRATION_25_26].
  *
+ * **Version 27** adds `screen_read_calibrations`, one table per game and display geometry, plus two
+ * nullable screen-read columns on `session_samples` and two aggregates on `sessions`. Strictly
+ * additive. The calibration table stores the two rectangles, the confirmed digit counts and the encoded
+ * glyph shapes — never a frame or a screenshot — and the session columns keep a screen-read figure
+ * separate from the Shizuku frame rate and the network probe's latency, because they measure different
+ * things. [GameCoreMigrations.MIGRATION_26_27].
+ *
  * There are no `@TypeConverter`s registered anywhere in this class, deliberately. Enums are stored
  * as their names and parsed back defensively in [Mappers]; a converter would move that parsing
  * into generated code where the fallback for an unrecognised name is a thrown exception rather
@@ -130,8 +137,9 @@ import androidx.room.RoomDatabase
         ActionProfileEntity::class,
         ActionSequenceEntity::class,
         ActionTriggerEntity::class,
+        ScreenReadCalibrationEntity::class,
     ],
-    version = 26,
+    version = 27,
     exportSchema = true,
 )
 abstract class GameCoreDatabase : RoomDatabase() {
@@ -171,6 +179,8 @@ abstract class GameCoreDatabase : RoomDatabase() {
     abstract fun smartIntelligence(): SmartIntelligenceDao
 
     abstract fun actions(): ActionsDao
+
+    abstract fun screenReads(): ScreenReadDao
 
     companion object {
         /**

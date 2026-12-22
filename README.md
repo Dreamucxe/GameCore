@@ -605,9 +605,16 @@ draws over your game, so the two never disagree.
   X, chevron, corner brackets, box, or a PNG you import — and independent control of size,
   thickness, centre gap, rotation, opacity, colour and screen position. The drawn designs
   use Compose primitives, so they stay crisp at any size and ship no bitmaps.
-- A visual HUD builder: drag widgets onto a live preview, choose from 18 stats, set each
+- A visual HUD builder: drag widgets onto a live preview, choose from 21 stats, set each
   widget's text size, opacity, colour, label and background, and save layouts that a game
   profile can raise by name.
+- On-screen counters: for a game that draws its own FPS and ping, tap **Counters** in the panel,
+  put one box over each number and confirm the values. GameCore learns that game's digits from a
+  two-second pass and reads only those two crops afterwards, since a native renderer often has no
+  frame-timing signal an ordinary app can see. The figures are their own HUD stats, are saved with
+  the session, and are graphed separately — labelled as the game's own numbers and never averaged
+  with the platform frame rate or GameCore's network probe. A game with no calibration shows
+  "n/a" rather than an estimate.
 - A separate, lighter floating **dock**: a small draggable strip that snaps to a screen edge and
   carries one-tap shortcuts to controls you already have. Which buttons it shows, and their order,
   is yours to set and is saved per game, alongside the full panel rather than in place of it.

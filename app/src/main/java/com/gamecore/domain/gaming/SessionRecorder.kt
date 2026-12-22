@@ -11,6 +11,7 @@ import com.gamecore.core.model.SessionEvent
 import com.gamecore.core.model.SessionEventKind
 import com.gamecore.core.model.SessionSample
 import com.gamecore.core.model.StopReason
+import com.gamecore.core.system.ScreenCaptureController
 import com.gamecore.data.repository.SessionRepository
 import com.gamecore.domain.monitoring.LatencyLogger
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,7 @@ import javax.inject.Singleton
 @Singleton
 class SessionRecorder @Inject constructor(
     private val sessions: SessionRepository,
+    private val capture: ScreenCaptureController,
 ) {
 
     private val mutex = Mutex()
@@ -175,7 +177,13 @@ class SessionRecorder @Inject constructor(
     ): Unit = mutex.withLock {
         val session = state.value ?: return
         val elapsed = (nowMillis - session.startedAtMillis).coerceAtLeast(0L)
-        pending += snapshot.toSample(session.id, elapsed)
+        val screenRead = capture.screenReadValues.value.takeIf { it.hasReading }
+        pending += snapshot.toSample(
+            sessionId = session.id,
+            elapsedMillis = elapsed,
+            screenReadFps = screenRead?.fps?.toFloat(),
+            screenReadPing = screenRead?.ping,
+        )
         state.value = session.copy(
             batteryEndPercent = snapshot.battery.levelPercent,
             wasCharging = session.wasCharging || snapshot.battery.isCharging,

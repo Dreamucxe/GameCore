@@ -203,6 +203,11 @@ class SessionRepository @Inject constructor(
         val refresh = samples.mapNotNull { it.refreshRate }
         val frame = samples.mapNotNull { it.frameRate }
         val latency = samples.mapNotNull { it.latencyMillis }
+        // Screen-read values are folded separately, never into `frame` or `latency`: the game's own HUD
+        // FPS and the platform's frame timing are different measurements, and one mean of both would
+        // describe neither. Empty stays null, which is what a session without a calibration reads as.
+        val screenFps = samples.mapNotNull { it.screenReadFps }
+        val screenPing = samples.mapNotNull { it.screenReadPing }
 
         return session.copy(
             averageCpuPercent = cpu.averageOrNull(),
@@ -214,6 +219,8 @@ class SessionRepository @Inject constructor(
             averageRefreshRate = refresh.averageOrNull(),
             averageFrameRate = frame.averageOrNull(),
             averageLatencyMillis = latency.averageOrNull()?.toInt(),
+            averageScreenReadFps = screenFps.averageOrNull(),
+            averageScreenReadPing = screenPing.averageOrNull()?.toInt(),
             sampleCount = samples.size,
         )
     }

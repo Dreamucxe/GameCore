@@ -55,6 +55,49 @@ enum class CapturePurpose {
      * Needs a live projection like the other starts — no projection routes through consent first.
      */
     EXTRACT_FRAME,
+
+    /**
+     * Hold the projection so the in-game calibration surface can be drawn and then learn from a game's
+     * own HUD.
+     *
+     * The surface itself is an overlay window and needs no projection; the frames it will ask for do,
+     * and asking for consent while a full-screen touchable calibration layer is up would put the system
+     * dialog behind that layer. So the tap asks first, this purpose keeps the service and projection
+     * alive while nothing is being captured yet, and the layer opens once consent has landed. Needs a
+     * live projection like the other starts — no projection routes through consent first.
+     */
+    PREPARE_SCREEN_READ,
+
+    /**
+     * Learn one game's glyphs from a short capture of the two rectangles the user drew.
+     *
+     * The setup travels in the intent because the user drew it; every field is re-validated before a
+     * display is created. Keeps the projection held after the result so Save can start the live sampler
+     * on the same consent, rather than prompting twice for one calibration. Needs a live projection.
+     */
+    CALIBRATE_SCREEN_READ,
+
+    /**
+     * Start the live sampler for one game's saved calibration.
+     *
+     * Routed through this service rather than calling the controller from the overlay window because
+     * `createVirtualDisplay` is only permitted while a `mediaProjection` foreground service runs. A
+     * projection can still be held after a screenshot or a finished recording while this service is
+     * stopped; starting a sampler in that state is a refusal, not a read. The package name travels in
+     * the intent and the calibration is looked up here, so no rectangles are carried as extras. Needs a
+     * live projection like the other starts; with none there is nothing saved to start, and the caller
+     * asks for consent first.
+     */
+    START_SCREEN_READ,
+
+    /**
+     * Stop the live screen-read sampler and let the held projection go.
+     *
+     * Consent-free when idle, like the other stop purposes: turning off a reader that is already down is
+     * a no-op, not a reason to ask for the screen. This is also the route the notification's Stop button
+     * takes, so a consent prompt behind it would be a dead end.
+     */
+    STOP_SCREEN_READ,
     ;
 
     companion object {

@@ -35,6 +35,16 @@ data class GameSession(
     val averageFrameRate: Float? = null,
     val averageLatencyMillis: Int? = null,
 
+    /**
+     * The average FPS and ping read off the game's own HUD, or null when no calibration was active.
+     *
+     * Kept apart from [averageFrameRate] and [averageLatencyMillis] everywhere, including the report and
+     * the exports. Those two are platform frame timing and GameCore's network probe; these are the
+     * game's claims about itself. A mean of both would be a third number that measures neither.
+     */
+    val averageScreenReadFps: Float? = null,
+    val averageScreenReadPing: Int? = null,
+
     val profileApplied: Boolean = false,
     val sampleCount: Int = 0,
     /** Why recording stopped. Null while running, and for rows written before this was recorded. */
@@ -268,6 +278,12 @@ data class SessionSample(
     val refreshRate: Float? = null,
     val frameRate: Float? = null,
     val latencyMillis: Int? = null,
+
+    /** The FPS drawn by the game at this sample, read from its HUD, or null when none was calibrated. */
+    val screenReadFps: Float? = null,
+
+    /** The ping drawn by the game at this sample, read from its HUD, or null when none was calibrated. */
+    val screenReadPing: Int? = null,
 )
 
 /**

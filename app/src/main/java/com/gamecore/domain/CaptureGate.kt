@@ -80,6 +80,7 @@ class CaptureGate @Inject constructor(
             CapturePurpose.STOP_FRAME_FEED,
             CapturePurpose.STOP_REPLAY_BUFFER,
             CapturePurpose.SAVE_REPLAY_CLIP,
+            CapturePurpose.STOP_SCREEN_READ,
         )
     }
 }

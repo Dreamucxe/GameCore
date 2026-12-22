@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.ControlCamera
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
@@ -1926,6 +1927,8 @@ internal fun OverlayAction.icon(): ImageVector = when (this) {
     OverlayAction.HUNT -> Icons.Rounded.FilterVintage
     // A four-way stick control, for the wheels guide's ring under a movement thumbstick.
     OverlayAction.WHEEL -> Icons.Rounded.ControlCamera
+    // Two corner brackets with empty space between: the rectangles the user is about to draw.
+    OverlayAction.SCREEN_READ -> Icons.Rounded.CropFree
     OverlayAction.SCREENSHOT -> Icons.Rounded.PhotoCamera
     OverlayAction.RECORD -> Icons.Rounded.FiberManualRecord
     // A single loop of the "replay" arrow: the buffer that keeps circling back over the last seconds.

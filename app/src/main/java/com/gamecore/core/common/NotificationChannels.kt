@@ -45,6 +45,15 @@ object NotificationChannels {
     /** Screen recording, which Android will not let us hide. */
     const val RECORDING = "gamecore.recording"
 
+    /**
+     * The screen-read sampler's projection notice.
+     *
+     * Its own channel rather than sharing [RECORDING]'s: nothing is being recorded here, only two small
+     * strips around a game's own counters are read, and a user who silences one of those has not asked to
+     * silence the other. The wording of both the channel and the notification says which is which.
+     */
+    const val SCREEN_READ = "gamecore.screen_read"
+
     /** Thermal and battery warnings. The one channel that should interrupt. */
     const val ALERTS = "gamecore.alerts"
 
@@ -126,6 +135,12 @@ object NotificationChannels {
             channel(
                 context, RECORDING, R.string.channel_recording_name,
                 R.string.channel_recording_description, NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        manager.createNotificationChannel(
+            channel(
+                context, SCREEN_READ, R.string.channel_screen_read_name,
+                R.string.channel_screen_read_description, NotificationManager.IMPORTANCE_LOW,
             ),
         )
         manager.createNotificationChannel(

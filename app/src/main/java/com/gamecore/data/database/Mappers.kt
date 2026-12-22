@@ -401,6 +401,8 @@ internal object Mappers {
         averageRefreshRate = session.averageRefreshRate,
         averageFrameRate = session.averageFrameRate,
         averageLatencyMillis = session.averageLatencyMillis,
+        averageScreenReadFps = session.averageScreenReadFps,
+        averageScreenReadPing = session.averageScreenReadPing,
         profileApplied = session.profileApplied,
         sampleCount = session.sampleCount,
         stopReason = session.stopReason?.name,
@@ -458,6 +460,10 @@ internal object Mappers {
         averageRefreshRate = entity.averageRefreshRate,
         averageFrameRate = entity.averageFrameRate,
         averageLatencyMillis = entity.averageLatencyMillis,
+        // Clamped only where a negative would be a nonsense claim; NULL stays NULL, so a session with
+        // no screen-read calibration never reads as a measured zero.
+        averageScreenReadFps = entity.averageScreenReadFps?.takeIf { it > 0f },
+        averageScreenReadPing = entity.averageScreenReadPing?.takeIf { it >= 0 },
         profileApplied = entity.profileApplied,
         sampleCount = entity.sampleCount,
         stopReason = StopReason.entries.firstOrNull { it.name == entity.stopReason },
@@ -554,6 +560,8 @@ internal object Mappers {
         refreshRate = sample.refreshRate,
         frameRate = sample.frameRate,
         latencyMillis = sample.latencyMillis,
+        screenReadFps = sample.screenReadFps,
+        screenReadPing = sample.screenReadPing,
     )
 
     fun toModel(entity: SessionSampleEntity): SessionSample = SessionSample(
@@ -568,6 +576,8 @@ internal object Mappers {
         refreshRate = entity.refreshRate,
         frameRate = entity.frameRate,
         latencyMillis = entity.latencyMillis,
+        screenReadFps = entity.screenReadFps?.takeIf { it > 0f },
+        screenReadPing = entity.screenReadPing?.takeIf { it >= 0 },
     )
 
     fun toEntity(event: SessionEvent): SessionEventEntity = SessionEventEntity(

@@ -302,6 +302,7 @@ The dock is a second draggable, edge-snapping surface. It has independent size, 
 
 - **Crosshair** offers eleven vector styles plus an imported PNG, with size, thickness, gap, rotation, opacity, color, position, and saved presets.
 - **HUD builder** creates named layouts from live stats. Drag items in a preview, change the stat, text size, opacity, color, label, and background plate, then select the layout in a profile.
+- **On-screen counters** reads the FPS and ping a game draws in its own HUD. Tap **Counters** in the panel, draw one box over each number, type the values shown, and let the two-second pass learn that game's digits. The setup is saved per game and screen size; the readings are separate HUD stats, are stored with the session, and are graphed on their own. They are never averaged with the platform frame rate or the network probe, and an uncalibrated game shows "n/a" instead of a guess.
 - **Scout** magnifies the center of the shared screen feed. It does not read another player’s state.
 - **Hunt** draws a whole-screen Movie, Instrument, Film, or Sketch color grade.
 - **Wheels** is a visual sensitivity guide and affects sensitivity only inside GameCore’s own Aim Lab. It cannot change another game’s input.

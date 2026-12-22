@@ -1,5 +1,7 @@
 package com.gamecore.domain.monitoring
 
+import com.gamecore.core.common.DataSource
+
 import com.gamecore.core.model.HudStat
 
 /**
@@ -33,8 +35,19 @@ object PillFormat {
      */
     fun token(reading: StatReading): String {
         val value = reading.value ?: return reading.display()
-        return value + unitSuffix(reading.stat)
+        val token = value + unitSuffix(reading.stat)
+        // The compact line is where a stat loses its label, so this is the one place a screen-read
+        // figure has to carry its provenance itself. Without it "60 fps" on the pill would read as the
+        // platform frame rate, which is a different measurement from the game's own counter.
+        return if (reading.source == DataSource.SCREEN_READ) {
+            "$token $SCREEN_READ_TAG"
+        } else {
+            token
+        }
     }
+
+    /** Short enough for the pill, unambiguous next to a number: this figure came off the game's HUD. */
+    const val SCREEN_READ_TAG = "HUD"
 
     /**
      * The compact line: every *available* reading as a spaced-unit token, joined by [SEPARATOR]. Unavailable

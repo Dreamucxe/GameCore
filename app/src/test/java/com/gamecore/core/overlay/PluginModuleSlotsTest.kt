@@ -78,6 +78,7 @@ class PluginModuleSlotsTest {
             OverlaySlot.DOCK,
             OverlaySlot.DOCK_PANEL,
             OverlaySlot.TRIGGER_PLACEMENT,
+            OverlaySlot.SCREEN_READ_CALIBRATION,
             OverlaySlot.TRIGGER_MARKER,
         )
         assertTrue(

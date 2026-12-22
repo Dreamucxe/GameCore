@@ -120,6 +120,21 @@ enum class HudStat(
     SESSION_DURATION("Session time", "Time", "", true),
     THERMAL_STATUS("Thermal state", "Therm", "", false),
     CLOCK("Clock", "", "", true),
+
+    /**
+     * The FPS the game draws in its own HUD, read from the calibrated rectangles.
+     *
+     * Its own stat rather than a fallback for [FRAME_RATE], because the two are not the same measurement:
+     * one is the platform's frame timing, the other is the game's own claim about itself. Showing a
+     * screen-read figure under the platform stat's name would make a report of "this device's frame
+     * timing" carry a number the device never produced, and an average of the two would describe neither.
+     * The label says where it came from, and [com.gamecore.domain.monitoring.PillFormat] tags the token
+     * when the stat is on the compact pill.
+     */
+    SCREEN_READ_FPS("Game FPS (on-screen)", "Game FPS", "fps", false),
+
+    /** The ping the game draws in its own HUD; [SCREEN_READ_FPS]'s sibling and separate for the same reason. */
+    SCREEN_READ_PING("Game ping (on-screen)", "Game ping", "ms", false),
     ;
 
     /** The default set on a new layout: the four that need nothing and matter most. */

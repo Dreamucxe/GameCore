@@ -63,8 +63,8 @@ data class HudLayoutRow(
  * Why a stat may show nothing once it is on screen.
  *
  * The builder needs this before anything is saved, so it is a property of the stat rather than of a
- * reading: [HudStat.isAlwaysAvailable] is false for the six that depend on a device, a permission or a
- * network, and the builder says so at the point where the user adds one. The live preview then shows the
+ * reading: [HudStat.isAlwaysAvailable] is false for the ones that depend on a device, a permission, a
+ * calibration or a network, and the builder says so at the point where the user adds one. The live preview then shows the
  * real reading — including "n/a" — so the answer for *this* device is never guessed.
  */
 internal fun HudStat.conditionNote(): String? = when (this) {
@@ -79,5 +79,7 @@ internal fun HudStat.conditionNote(): String? = when (this) {
     HudStat.NETWORK -> "Transport, Wi-Fi band, signal and latency in one line. Each piece appears only " +
         "where this device reports it; needs a connection to show anything."
     HudStat.THERMAL_STATUS -> "Reported from Android 10 onwards, and only on devices that implement it."
+    HudStat.SCREEN_READ_FPS, HudStat.SCREEN_READ_PING -> "Read from the numbers the game draws. " +
+        "Calibrate the two counters in-game first; uncalibrated games show n/a rather than an estimate."
     else -> null
 }

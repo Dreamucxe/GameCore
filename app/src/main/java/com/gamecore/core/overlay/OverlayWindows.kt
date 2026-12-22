@@ -130,19 +130,31 @@ enum class OverlaySlot {
      * The §3.7.1 in-game placement surface for a volume trigger point: a full-screen layer the player aims
      * *through* to put the trigger's mark on something in the game.
      *
-     * The one slot in this enum that is both full screen **and** touchable, which every other window here
-     * deliberately is not — a full-screen touchable window is a total dead zone in the game underneath, and
-     * that is precisely what this one is for. Every touch it swallows is a touch meant for it: the player is
-     * choosing a point, and a tap that fell through to the game would fire whatever it landed on instead of
-     * placing the mark. It is therefore up only while the user is placing, torn down by its own Done or
-     * Cancel, and never driven by a stored preference — there is no state in which GameCore leaves this
-     * window on screen.
+     * One of two slots that are both full screen **and** touchable ([SCREEN_READ_CALIBRATION] is the
+     * other), which every other window here deliberately is not — a full-screen touchable window is a total
+     * dead zone in the game underneath, and that is precisely what this one is for. Every touch it swallows
+     * is a touch meant for it: the player is choosing a point, and a tap that fell through to the game would
+     * fire whatever it landed on instead of placing the mark. It is therefore up only while the user is
+     * placing, torn down by its own Done or Cancel, and never driven by a stored preference — there is no
+     * state in which GameCore leaves this window on screen.
      *
      * Its own slot rather than a mode of [DOCK_PANEL] because the two are opposite shapes of window and are
      * up at different times: the dock panel closes on its way here, so sharing a slot would have the panel's
      * teardown and this window's add race over one view.
      */
     TRIGGER_PLACEMENT,
+
+    /**
+     * The in-game screen-read calibration surface: two rectangles the player drags over a game's own FPS
+     * and ping counters, a keypad for the values they read, and the learned/refused result.
+     *
+     * Full screen and touchable for [TRIGGER_PLACEMENT]'s reason — every touch is meant for the boxes on
+     * it, and a touch that fell through would hit whatever the game has under the counter. It is the only
+     * slot marked `secure`, and the reason is the calibration itself: the two rectangles are
+     * positioned over live game pixels, and a screenshot of this surface would carry a crop of the game's
+     * HUD in the places the boxes sit. `FLAG_SECURE` keeps it out of screenshots and recordings.
+     */
+    SCREEN_READ_CALIBRATION,
 
     /**
      * The §3.7.1 persistent mark showing where a volume trigger presses. Full screen, never takes touches.
@@ -276,6 +288,15 @@ data class OverlayWindowSpec(
     val touchable: Boolean = false,
     /** True for the crosshair and the HUD, which are positioned by their own content. */
     val fullScreen: Boolean = false,
+    /**
+     * Adds `FLAG_SECURE`, keeping the window out of screenshots and screen recordings.
+     *
+     * Only the calibration surface sets it. The reason is that the surface itself is positioned over a
+     * game's HUD: without the flag, a screenshot taken while calibrating would capture the very pixels the
+     * rectangles are aimed at, in a file the user might share. The live reader's crop is never drawn in any
+     * other window, so no other overlay needs it.
+     */
+    val secure: Boolean = false,
     /** Delivers outside taps to the view so the panel can close itself. Implies [touchable]. */
     val dismissOnOutsideTouch: Boolean = false,
     /**
@@ -576,6 +597,9 @@ class OverlayWindows(
         }
         if (fullScreen) {
             flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        }
+        if (secure) {
+            flags = flags or WindowManager.LayoutParams.FLAG_SECURE
         }
         return WindowManager.LayoutParams(
             if (fullScreen) WindowManager.LayoutParams.MATCH_PARENT else width,

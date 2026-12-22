@@ -179,6 +179,8 @@ class HudLayoutTest {
                 HudStat.NETWORK_UP,
                 HudStat.NETWORK,
                 HudStat.THERMAL_STATUS,
+                HudStat.SCREEN_READ_FPS,
+                HudStat.SCREEN_READ_PING,
             ),
             conditional,
         )
@@ -186,7 +188,7 @@ class HudLayoutTest {
 
     @Test
     fun `every stat carries a label, and the clock is the one that draws its own`() {
-        assertEquals(19, HudStat.entries.size)
+        assertEquals(21, HudStat.entries.size)
         HudStat.entries.forEach { assertTrue(it.name, it.label.isNotBlank()) }
         // CLOCK renders a time, so a "Clock:" prefix and a unit would both be noise.
         assertEquals("", HudStat.CLOCK.shortLabel)

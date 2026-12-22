@@ -1009,6 +1009,7 @@ internal val TURBO_DECK_ACTION_GROUPS: List<List<OverlayAction>> = listOf(
         OverlayAction.ASPECT,
         OverlayAction.REFRESH_RATE,
         OverlayAction.PANEL_LAYOUT,
+        OverlayAction.SCREEN_READ,
     ),
     listOf(OverlayAction.STOP_SESSION, OverlayAction.OPEN_APP),
 )

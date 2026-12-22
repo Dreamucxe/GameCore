@@ -35,6 +35,27 @@ object WhatsNewRegistry {
 
     val releases: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionCode = 83,
+            versionName = "5.19.0",
+            date = "2026-12-14",
+            features = listOf(
+                FeatureNote(
+                    "FPS and ping from the game itself",
+                    "Calibrate the two numbers a game draws on screen and GameCore reads them " +
+                        "with a 20-frame vote, showing n/a rather than guessing when the value " +
+                        "is unclear. Calibration keeps the two rectangles and learned digit " +
+                        "shapes only, never a screenshot or a frame.",
+                ),
+                FeatureNote(
+                    "Separate from gamecore's own measurements",
+                    "Screen-read FPS and ping get their own HUD stats, session columns and " +
+                        "report lines so they are never mixed with the platform frame rate or " +
+                        "the network probe. The calibration overlay is hidden from capture on " +
+                        "secure screens.",
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionCode = 82,
             versionName = "5.18.1",
             date = "2026-12-13",

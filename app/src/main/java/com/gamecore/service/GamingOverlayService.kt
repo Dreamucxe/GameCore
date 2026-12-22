@@ -101,6 +101,7 @@ import com.gamecore.core.overlay.MacroChip
 import com.gamecore.core.overlay.MacroCodec
 import com.gamecore.core.overlay.MagnifierOverlay
 import com.gamecore.core.overlay.ScoutOverlay
+import com.gamecore.core.overlay.ScreenReadCalibrationOverlay
 import com.gamecore.core.overlay.WheelOverlay
 import com.gamecore.core.overlay.OverlayAction
 import com.gamecore.core.overlay.OverlayControlPanel
@@ -157,6 +158,9 @@ import com.gamecore.core.sensors.MotionFrame
 import com.gamecore.core.sensors.MotionReading
 import com.gamecore.core.sensors.MotionReadingReader
 import com.gamecore.core.sensors.MotionSampler
+import com.gamecore.core.screenread.CounterSetup
+import com.gamecore.core.screenread.ScreenReadCalibration
+import com.gamecore.core.screenread.ScreenReadCalibrationState
 import com.gamecore.core.system.AudioControls
 import com.gamecore.core.system.ControlOutcome
 import com.gamecore.core.system.DisplayControls
@@ -174,6 +178,7 @@ import com.gamecore.data.repository.ColorPresetRepository
 import com.gamecore.data.repository.CrosshairRepository
 import com.gamecore.data.repository.GameProfileRepository
 import com.gamecore.data.repository.HudLayoutRepository
+import com.gamecore.data.repository.ScreenReadRepository
 import com.gamecore.domain.color.ColorApplyResult
 import com.gamecore.domain.color.ColorCorrectionController
 import com.gamecore.domain.display.DisplaySizeController
@@ -254,6 +259,9 @@ class GamingOverlayService : GameCoreService() {
     @Inject lateinit var crosshairs: CrosshairRepository
 
     @Inject lateinit var hudLayouts: HudLayoutRepository
+
+    /** The per-game screen-read calibrations; the only place the overlay layer reads or writes one. */
+    @Inject lateinit var screenReads: ScreenReadRepository
 
     /**
      * The profile table, read for one question only: does the game in front have a volume trigger on it
@@ -371,6 +379,37 @@ class GamingOverlayService : GameCoreService() {
     private val host = OverlayViewHost()
 
     private var windows: OverlayWindows? = null
+
+    /**
+     * The game the user asked to calibrate, while the consent sheet is (or may still be) up.
+     *
+     * Held here rather than in the window because there is no window yet: the layer can only open after a
+     * projection exists, so the request has to survive the round trip through the consent Activity. The
+     * timestamp lets a declined prompt expire instead of opening the layer minutes later when some other
+     * feature happens to grant a projection.
+     */
+    private var pendingScreenReadPackage: String? = null
+
+    private var pendingScreenReadAtMillis: Long = 0L
+
+    /** The game the calibration window currently belongs to, or null when it is not up. */
+    private var screenReadCalibrationPackage: String? = null
+
+    /** What that game had saved before this pass, so the surface can prefill and offer Forget. */
+    private var screenReadCalibrationInitial: ScreenReadCalibration? = null
+
+    /** The setup the user just sent to be learned, kept to redraw the result after the window was hidden. */
+    private var screenReadSetupInFlight: CounterSetup? = null
+
+    /**
+     * The live reading a recalibration interrupted, so cancelling puts it back.
+     *
+     * Opening the surface has to stop the sampler: the layer covers the counters with a scrim and two
+     * boxes, and reading through it would read the overlay's own pixels. Stopping there must not also
+     * throw away a reading the user already had — cancelling a recalibration should leave the game as it
+     * was, not turn the feature off.
+     */
+    private var screenReadResumeCalibration: ScreenReadCalibration? = null
 
     /**
      * Which plugin module is currently drawn in each plugin slot.
@@ -876,6 +915,14 @@ class GamingOverlayService : GameCoreService() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // The calibrated rectangles are pixel coordinates, so a rotation or resize makes them describe
+        // different pixels. An open surface is closed and a live reader stopped rather than carried across;
+        // calibrating again is the only honest answer for the new geometry.
+        if (capture.screenReadRunning.value || capture.screenReadHeld.value ||
+            windows?.isVisible(OverlaySlot.SCREEN_READ_CALIBRATION) == true
+        ) {
+            cancelScreenReadCalibration(resumePrevious = false)
+        }
         closePanel()
         // Anchored to the button, which is about to be rescaled to a new position — the same reason the
         // panel closes on a rotation rather than being carried across.
@@ -903,6 +950,20 @@ class GamingOverlayService : GameCoreService() {
         // rather than left believing a window is up after hideAll empties the map.
         actionsOverlay?.detach()
         actionsOverlay = null
+        // Screen reading is an overlay feature. When this service goes, its sampler and any consent held
+        // for a calibration go with it; the capture service is told so it can settle its own notification
+        // instead of staying foreground behind a reader nothing can display.
+        pendingScreenReadPackage = null
+        if (capture.screenReadRunning.value || capture.screenReadHeld.value) {
+            capture.stopScreenRead()
+            capture.releaseScreenReadHold()
+            runCatching {
+                ContextCompat.startForegroundService(
+                    this,
+                    ScreenRecordingService.intentFor(this, CapturePurpose.STOP_SCREEN_READ),
+                )
+            }
+        }
         windows?.hideAll()
         windows = null
         // After the windows, never before: `DESTROYED` disposes every composition, and a composition
@@ -1039,6 +1100,82 @@ class GamingOverlayService : GameCoreService() {
         lifecycleScope.launch { resolveHud() }
         lifecycleScope.launch { streamReadings() }
         lifecycleScope.launch { streamMotion() }
+        lifecycleScope.launch {
+            // Screen reading is bound to the game in front. A calibration belongs to one package and one
+            // display geometry; carrying it into the next game would aim two rectangles at whatever now
+            // occupies those pixels. The collector runs on every switch, including to null, so closing a
+            // game also takes its sampler down without waiting for the service to be destroyed.
+            coordinator.gaming
+                .map { it.playing }
+                .distinctUntilChanged()
+                .collect { playing ->
+                    // A pending calibration belongs to the game that asked for it. Switching games before
+                    // consent lands must not open two rectangles over the new game's HUD.
+                    if (pendingScreenReadPackage != null && pendingScreenReadPackage != playing) {
+                        pendingScreenReadPackage = null
+                    }
+                    if (screenReadCalibrationPackage != null &&
+                        screenReadCalibrationPackage != playing
+                    ) {
+                        // No resume: the previous game's rectangles do not describe this one, and the
+                        // sampler is stopped on the next line anyway.
+                        cancelScreenReadCalibration(resumePrevious = false)
+                    }
+                    stopScreenReadService()
+                    if (playing == null) return@collect
+                    if (capture.screenReadHeld.value) return@collect
+                    if (!capture.hasProjection()) return@collect
+                    if (screenReads.calibrationFor(playing) == null) return@collect
+                    // Through the service: the projection may outlive the service that granted it, and
+                    // a mirror display is only allowed while a mediaProjection service is foreground.
+                    startScreenReadService(playing)
+                }
+        }
+        lifecycleScope.launch {
+            // A pending calibration waits for the consent the tap could not obtain from a service. The
+            // window goes up only once a projection exists, so the system sheet is never drawn behind a
+            // full-screen touchable layer.
+            capture.projectionActive.collect { active ->
+                if (!active) {
+                    // The projection was revoked while the surface was up. There is nothing left to learn
+                    // from, so the layer comes down instead of leaving a Learn button that cannot work.
+                    if (screenReadCalibrationPackage != null ||
+                        windows?.isVisible(OverlaySlot.SCREEN_READ_CALIBRATION) == true
+                    ) {
+                        cancelScreenReadCalibration(resumePrevious = false)
+                    }
+                    return@collect
+                }
+                val waiting = pendingScreenReadPackage ?: return@collect
+                pendingScreenReadPackage = null
+                if (SystemClock.elapsedRealtime() - pendingScreenReadAtMillis > SCREEN_READ_PENDING_TIMEOUT_MILLIS) {
+                    return@collect
+                }
+                // The projection is live now, so the service must not settle between this and the first
+                // Learn tap. holdScreenRead is idempotent and PREPARE already set it; setting it here too
+                // covers the path where the projection came from some other feature's consent.
+                capture.holdScreenRead()
+                openScreenReadCalibration(waiting)
+            }
+        }
+        lifecycleScope.launch {
+            // The learn pass hides the window while it captures, then publishes a result. Re-show the same
+            // surface — same boxes, same values — so the user sees what was learned and can save or adjust.
+            capture.screenReadCalibration.collect { state ->
+                if (state is ScreenReadCalibrationState.Idle ||
+                    state is ScreenReadCalibrationState.Collecting
+                ) {
+                    return@collect
+                }
+                val packageName = screenReadCalibrationPackage ?: return@collect
+                if (windows?.isVisible(OverlaySlot.SCREEN_READ_CALIBRATION) == true) return@collect
+                showScreenReadCalibration(
+                    packageName = packageName,
+                    initial = screenReadCalibrationInitial,
+                    seed = screenReadSetupInFlight,
+                )
+            }
+        }
         lifecycleScope.launch {
             // The panel header names the game and its session timer; both change without any overlay
             // window changing, so the panel state is refreshed rather than the windows reconciled.
@@ -1339,10 +1476,15 @@ class GamingOverlayService : GameCoreService() {
     private fun publishReadings() {
         val snapshot = monitor.snapshots.value
         val elapsed = sessionElapsedMillis()
+        // The screen-read pair travels alongside the snapshot rather than inside it: the game's own
+        // counters are not part of a `PerformanceSnapshot`, and putting them there would invite an
+        // average with the platform's frame rate. The reader keeps them under their own stats.
+        val screenRead = capture.screenReadValues.value
         pillReadings.value = HudStatReader.readAll(
             stats = preferences.overlay.value.normalised().stats,
             snapshot = snapshot,
             sessionElapsedMillis = elapsed,
+            screenRead = screenRead,
         )
         // The turbo panel's two gauges are sampled separately from the pill's selection: the gauge's
         // stat is a property of the panel, not of the pill, and a user who never put CPU in the pill
@@ -1355,7 +1497,9 @@ class GamingOverlayService : GameCoreService() {
         // have built a HUD containing the same stat. Read fresh each tick rather than cached, so a module
         // appearing mid-session is sampled on the next interval without restarting the loop.
         val wanted = (hudLayout.value?.widgets?.map { it.stat }.orEmpty() + pluginModuleStats()).distinct()
-        hudReadings.value = wanted.associateWith { HudStatReader.read(it, snapshot, elapsed) }
+        hudReadings.value = wanted.associateWith {
+            HudStatReader.read(it, snapshot, elapsed, screenRead = screenRead)
+        }
         // The button's dot rides the same sample. NONE until the first snapshot lands, and NONE for OK,
         // WARM and an unavailable temperature — only HOT and CRITICAL draw, so the button is silent unless
         // there is something worth glancing at.
@@ -1375,9 +1519,12 @@ class GamingOverlayService : GameCoreService() {
         val snapshot = monitor.snapshots.value
         val elapsed = sessionElapsedMillis()
         val button = preferences.floatingButton.value
+        // The screen-read pair travels the same way it does for the pill: a gauge set to game FPS or
+        // ping must read the game's own counter rather than the reader's "no calibration" note.
+        val screenRead = capture.screenReadValues.value
         turboReadings.value = listOf(button.turboLeftGauge, button.turboRightGauge)
             .distinct()
-            .associateWith { HudStatReader.read(it.stat, snapshot, elapsed) }
+            .associateWith { HudStatReader.read(it.stat, snapshot, elapsed, screenRead = screenRead) }
     }
 
     private fun sessionElapsedMillis(): Long? {
@@ -2822,6 +2969,306 @@ class GamingOverlayService : GameCoreService() {
                 profile = profile,
             )
             point?.let { TriggerPointMarker(point = it, accent = tint) }
+        }
+    }
+
+    // ----------------------------------------------------------------- screen-read counters
+
+    /**
+     * Asks for the calibration surface, through consent when no projection is held yet.
+     *
+     * The surface needs a projection (to learn the glyphs and then to read them), and the consent sheet
+     * cannot be raised over a full-screen touchable layer. So the request is split: this opens consent,
+     * [openScreenReadCalibration] runs once a projection is live. When one is already live there is no
+     * edge to wait for, and the surface opens immediately.
+     */
+    private fun requestScreenReadCalibration() {
+        val packageName = coordinator.gaming.value.playing
+        if (packageName == null) {
+            toast(getString(R.string.overlay_screen_read_no_game))
+            return
+        }
+        closePanel()
+        pendingScreenReadAtMillis = SystemClock.elapsedRealtime()
+        if (capture.hasProjection()) {
+            pendingScreenReadPackage = null
+            lifecycleScope.launch { openScreenReadCalibration(packageName) }
+            return
+        }
+        pendingScreenReadPackage = packageName
+        startCapture(CapturePurpose.PREPARE_SCREEN_READ)
+    }
+
+    /**
+     * Opens the calibration surface for the game that was asked for, once a projection exists.
+     *
+     * The saved calibration is only a seed. A row made on another screen size is still read for its values,
+     * but its rectangles are not reused: the composable's `matching` check falls back to defaults for the
+     * current display, because moving yesterday's boxes onto a resized screen is how a number ends up being
+     * read from the wrong pixels.
+     */
+    private suspend fun openScreenReadCalibration(packageName: String) {
+        val manager = windows ?: return
+        if (manager.isVisible(OverlaySlot.SCREEN_READ_CALIBRATION)) return
+        val metrics = displayReader.mirrorMetrics()
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) {
+            toast(getString(R.string.overlay_screen_read_failed))
+            return
+        }
+        // The live sampler cannot run under this layer: the scrim and the two boxes change the pixels the
+        // counters occupy. Remember what it was reading so Cancel can put it back, then take it down.
+        screenReadResumeCalibration = if (capture.screenReadRunning.value) {
+            screenReads.calibrationFor(packageName)
+        } else {
+            null
+        }
+        capture.stopScreenRead()
+        capture.holdScreenRead()
+        val initial = screenReads.latestFor(packageName)
+        capture.resetScreenReadCalibration()
+        showScreenReadCalibration(packageName = packageName, initial = initial, seed = null)
+    }
+
+    /**
+     * Puts the calibration surface up.
+     *
+     * `FLAG_SECURE` through [OverlayWindowSpec.secure] is load-bearing rather than defensive: the boxes are
+     * positioned over the game's own counters, so a screenshot taken while this is up would capture the
+     * pixels the user is aiming at.
+     */
+    private fun showScreenReadCalibration(
+        packageName: String,
+        initial: ScreenReadCalibration?,
+        seed: CounterSetup?,
+    ) {
+        val manager = windows ?: return
+        val metrics = displayReader.mirrorMetrics()
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) {
+            toast(getString(R.string.overlay_screen_read_failed))
+            return
+        }
+        screenReadCalibrationPackage = packageName
+        screenReadCalibrationInitial = initial
+        val shown = manager.show(
+            OverlaySlot.SCREEN_READ_CALIBRATION,
+            OverlayWindowSpec(fullScreen = true, touchable = true, secure = true),
+            host,
+        ) {
+            val state by capture.screenReadCalibration.collectAsState()
+            val tint by accent.collectAsState()
+            val profile by frontProfile.collectAsState()
+            ScreenReadCalibrationOverlay(
+                gameLabel = profile?.label ?: packageName,
+                displayWidth = metrics.widthPixels,
+                displayHeight = metrics.heightPixels,
+                densityDpi = metrics.densityDpi,
+                initial = initial,
+                seedSetup = seed,
+                state = state,
+                accent = tint,
+                onLearn = ::learnScreenReadCounters,
+                onSave = { setup, bank -> saveScreenReadCalibration(packageName, setup, bank) },
+                onForget = { forgetScreenReadCalibration(packageName) },
+                onReset = {
+                    capture.resetScreenReadCalibration()
+                    screenReadSetupInFlight = null
+                },
+                onCancel = { cancelScreenReadCalibration() },
+            )
+        }
+        if (!shown) {
+            // The window manager refused the layer. Nothing can be drawn or learned, so the held consent
+            // goes back to whatever it was doing before the tap.
+            toast(getString(R.string.overlay_screen_read_failed))
+            cancelScreenReadCalibration()
+        }
+    }
+
+    /**
+     * Hides the surface and asks the capture service for a short learn pass.
+     *
+     * The window is hidden *before* the service captures: a full-screen layer over the game would cover the
+     * counters it is trying to read, and the scrim — light as it is — would change the pixel values the
+     * glyphs are learned from.
+     */
+    private fun learnScreenReadCounters(setup: CounterSetup) {
+        screenReadSetupInFlight = setup
+        windows?.hide(OverlaySlot.SCREEN_READ_CALIBRATION)
+        capture.resetScreenReadCalibration()
+        if (!capture.hasProjection()) {
+            capture.failScreenReadCalibration(getString(R.string.overlay_screen_read_consent_lost))
+            return
+        }
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                ScreenRecordingService.screenReadCalibrationIntentFor(this, setup),
+            )
+        } catch (refused: IllegalStateException) {
+            capture.failScreenReadCalibration(getString(R.string.overlay_screen_read_failed))
+        } catch (denied: SecurityException) {
+            capture.failScreenReadCalibration(getString(R.string.overlay_screen_read_failed))
+        }
+    }
+
+    /**
+     * Saves what was learned and starts the live sampler on the same consent.
+     *
+     * The row is written before the sampler starts so a process death between the two leaves a calibration
+     * the next launch can use, rather than glyphs that existed only in memory. A failed start does not
+     * discard the row: the number is still valid, and the reason it could not run is shown.
+     */
+    private fun saveScreenReadCalibration(
+        packageName: String,
+        setup: CounterSetup,
+        bank: com.gamecore.core.screenread.GlyphBank,
+    ) {
+        lifecycleScope.launch {
+            val metrics = displayReader.mirrorMetrics()
+            if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) {
+                toast(getString(R.string.overlay_screen_read_failed))
+                return@launch
+            }
+            val calibration = ScreenReadCalibration(
+                packageName = packageName,
+                displayWidth = metrics.widthPixels,
+                displayHeight = metrics.heightPixels,
+                densityDpi = metrics.densityDpi,
+                setup = setup,
+                bank = bank,
+                updatedAtMillis = System.currentTimeMillis(),
+            )
+            screenReads.save(calibration)
+            // The row on disk is now what the surface would prefill from, whether the sampler starts or
+            // not. Keeping the old row here would offer Forget for a calibration that no longer exists
+            // and lose the values the user just confirmed if the surface has to come back.
+            screenReadCalibrationInitial = calibration
+            // The new calibration replaces whatever the interrupted sampler was using; resuming the old
+            // bank after a successful save would undo the save.
+            screenReadResumeCalibration = null
+            // Gone before the sampler starts, for the reason the learn pass hides it too: a secure layer
+            // still composited is read as black, and the first vote window would be built from nothing.
+            windows?.hide(OverlaySlot.SCREEN_READ_CALIBRATION)
+            if (capture.startScreenRead(calibration)) {
+                screenReadCalibrationPackage = null
+                screenReadCalibrationInitial = null
+                screenReadSetupInFlight = null
+                capture.releaseScreenReadHold()
+                toast(getString(R.string.overlay_screen_read_started))
+            } else {
+                // The row is kept — the rectangles and glyphs are valid even when this device refuses a
+                // second capture surface — and the surface comes back with the reason so the user can
+                // retry or cancel instead of being left with a hidden window and a held projection.
+                val reason = capture.screenReadValues.value.reason
+                    ?: getString(R.string.overlay_screen_read_failed)
+                capture.holdScreenRead()
+                capture.failScreenReadCalibration(reason)
+                showScreenReadCalibration(
+                    packageName = packageName,
+                    initial = screenReadCalibrationInitial,
+                    seed = screenReadSetupInFlight,
+                )
+                toast(reason)
+            }
+        }
+    }
+
+    /**
+     * Starts a saved calibration through the capture service.
+     *
+     * The service has to be foreground before the display is created, and the calibration is read
+     * there rather than passed in: rectangles are display pixels and a glyph bank is a large blob, so
+     * neither belongs in an Intent.
+     */
+    private fun startScreenReadService(packageName: String) {
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                ScreenRecordingService.screenReadStartIntentFor(this, packageName),
+            )
+        } catch (refused: IllegalStateException) {
+            // The platform will not run the service. The HUD carries the reader's reason; there is
+            // nothing to toast for a reading that was started without the user tapping anything.
+        } catch (denied: SecurityException) {
+            // Same.
+        }
+    }
+
+    /**
+     * Stops the live sampler now and asks the capture service to settle its notification.
+     *
+     * The local stop makes the HUD drop the number on the same frame; the intent is what lets the
+     * service leave the foreground. Without it a game switch would leave the screen-read notification
+     * up behind no reader at all.
+     */
+    private fun stopScreenReadService() {
+        val wasActive = capture.screenReadRunning.value || capture.screenReadHeld.value
+        capture.stopScreenRead()
+        capture.releaseScreenReadHold()
+        if (!wasActive) return
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                ScreenRecordingService.intentFor(this, CapturePurpose.STOP_SCREEN_READ),
+            )
+        } catch (refused: IllegalStateException) {
+            // Already gone; the sampler is down either way.
+        } catch (denied: SecurityException) {
+            // Same.
+        }
+    }
+
+    /** Removes every calibration for this game, on every screen it was made for. */
+    private fun forgetScreenReadCalibration(packageName: String) {
+        // Resuming the row that is about to be deleted would recreate the live reading Forget just removed.
+        cancelScreenReadCalibration(resumePrevious = false)
+        lifecycleScope.launch { screenReads.deleteFor(packageName) }
+    }
+
+    /**
+     * Takes the calibration surface down and lets the held projection go.
+     *
+     * The stop intent goes through the capture service rather than `stopService` here: a recording or a
+     * feed may be sharing the projection, and only that service knows what is left to host. When no
+     * projection is held there is nothing to stop and the local flags are the whole of it.
+     */
+    private fun cancelScreenReadCalibration(resumePrevious: Boolean = true) {
+        val hadProjection = capture.hasProjection()
+        // Before the local flags are cleared: this is what tells the capture service it has a
+        // notification to settle. A projection that was revoked while the surface was up leaves
+        // `hasProjection` false but the held flag true, and stopping on that flag alone would leave
+        // the mediaProjection service foreground behind nothing.
+        val wasActive = capture.screenReadRunning.value || capture.screenReadHeld.value
+        val resume = if (resumePrevious) screenReadResumeCalibration else null
+        screenReadCalibrationPackage = null
+        screenReadCalibrationInitial = null
+        screenReadSetupInFlight = null
+        screenReadResumeCalibration = null
+        windows?.hide(OverlaySlot.SCREEN_READ_CALIBRATION)
+        capture.resetScreenReadCalibration()
+        capture.stopScreenRead()
+        // A reading that was live before the surface opened comes back on the same consent. Only when it
+        // was actually live: a resume with no previous sampler would arm a feature the user never turned on.
+        val metrics = displayReader.mirrorMetrics()
+        if (resume != null && hadProjection &&
+            metrics.widthPixels > 0 && metrics.heightPixels > 0 &&
+            resume.matches(metrics.widthPixels, metrics.heightPixels, metrics.densityDpi) &&
+            capture.startScreenRead(resume)
+        ) {
+            capture.releaseScreenReadHold()
+            return
+        }
+        capture.releaseScreenReadHold()
+        if (!wasActive) return
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                ScreenRecordingService.intentFor(this, CapturePurpose.STOP_SCREEN_READ),
+            )
+        } catch (refused: IllegalStateException) {
+            // The projection is already gone; there is nothing left to keep alive.
+        } catch (denied: SecurityException) {
+            // Same.
         }
     }
 
@@ -5231,6 +5678,17 @@ class GamingOverlayService : GameCoreService() {
                     startCapture(CapturePurpose.START_REPLAY_BUFFER)
                 }
             }
+            // A one-shot surface, not a toggle with a stored flag: it goes up over the game, learns or is
+            // cancelled, and comes down. A second tap while it is up is Cancel, because the layer covers
+            // the panel that was tapped and the only way back to it is the surface's own buttons — a tap
+            // that did nothing would leave the user with no way out.
+            OverlayAction.SCREEN_READ -> {
+                if (windows?.isVisible(OverlaySlot.SCREEN_READ_CALIBRATION) == true) {
+                    cancelScreenReadCalibration()
+                } else {
+                    requestScreenReadCalibration()
+                }
+            }
             OverlayAction.FLASHLIGHT -> report(action, torch.toggle())
             OverlayAction.DO_NOT_DISTURB -> {
                 val silencing = audio.doNotDisturbState().valueOrNull?.isSilencing == true
@@ -5540,5 +5998,14 @@ class GamingOverlayService : GameCoreService() {
          * different thing from a row of one.
          */
         const val MIN_SELECTABLE_RATES = 2
+
+        /**
+         * How long a calibration request waits for its consent result before it is forgotten.
+         *
+         * The consent Activity has no cancellation callback to this service. If the user backs out of the
+         * system sheet, this is what stops the request from opening a surface a minute later when some
+         * other feature happens to grant a projection.
+         */
+        const val SCREEN_READ_PENDING_TIMEOUT_MILLIS = 60_000L
     }
 }

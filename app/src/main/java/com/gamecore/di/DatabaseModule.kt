@@ -16,6 +16,7 @@ import com.gamecore.data.database.HudLayoutDao
 import com.gamecore.data.database.PluginAutomationEventDao
 import com.gamecore.data.database.RestorePointDao
 import com.gamecore.data.database.RomDao
+import com.gamecore.data.database.ScreenReadDao
 import com.gamecore.data.database.SessionDao
 import com.gamecore.data.database.SmartIntelligenceDao
 import com.gamecore.data.preferences.DatabaseKeyStore
@@ -126,6 +127,9 @@ object DatabaseModule {
     @Provides
     fun smartIntelligenceDao(database: GameCoreDatabase): SmartIntelligenceDao =
         database.smartIntelligence()
+
+    @Provides
+    fun screenReadDao(database: GameCoreDatabase): ScreenReadDao = database.screenReads()
 
     /**
      * Loads `libsqlcipher.so`.

@@ -46,6 +46,8 @@ class SampleExportTest {
             refreshRate = 120f,
             frameRate = 59.9f,
             latencyMillis = 24,
+            screenReadFps = 58.5f,
+            screenReadPing = 41,
         )
         val lines = SampleExport.csv(listOf(full)).trimEnd('\n').split('\n')
         val headerCols = lines.first().split(',').size
@@ -69,6 +71,8 @@ class SampleExportTest {
             refreshRate = 120f,
             frameRate = 59.94f,
             latencyMillis = 24,
+            screenReadFps = 58.48f,
+            screenReadPing = 41,
         )
         val cells = SampleExport.csvLine(sample).split(',')
         assertEquals("2000", cells[0])     // elapsed_ms, raw
@@ -82,6 +86,8 @@ class SampleExportTest {
         assertEquals("120.0", cells[8])
         assertEquals("59.9", cells[9])
         assertEquals("24", cells[10])      // latency_ms, integer
+        assertEquals("58.5", cells[11])    // screen_read_fps, one decimal
+        assertEquals("41", cells[12])      // screen_read_ping, integer
     }
 
     @Test
@@ -91,7 +97,7 @@ class SampleExportTest {
         assertEquals("4000", cells[0])
         assertEquals("4.0", cells[1])
         // Every optional reading is empty — not "0", which would read as a measurement of nothing.
-        listOf(2, 3, 4, 5, 6, 7, 8, 9, 10).forEach { column ->
+        listOf(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12).forEach { column ->
             assertEquals("column $column is blank", "", cells[column])
         }
     }
@@ -139,7 +145,7 @@ class SampleExportTest {
         listOf(
             "cpu_percent", "memory_percent", "battery_percent", "current_microamps",
             "voltage_millivolts", "temperature_celsius", "refresh_rate_hz", "frame_rate_fps",
-            "latency_ms",
+            "latency_ms", "screen_read_fps", "screen_read_ping",
         ).forEach { key ->
             assertFalse("$key should be absent, not zero", obj.has(key))
         }

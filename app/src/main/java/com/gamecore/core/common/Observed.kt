@@ -247,6 +247,18 @@ enum class DataSource(val label: String, val access: AccessLevel) {
     SHELL_SHIZUKU("Shizuku shell", AccessLevel.SHIZUKU),
     DUMPSYS_SHIZUKU("dumpsys via Shizuku", AccessLevel.SHIZUKU),
     RECORDED("recorded session", AccessLevel.NORMAL),
+
+    /**
+     * Read off the screen from text the game itself draws — its own FPS and ping counter.
+     *
+     * This is not a platform reading: the figure is the game's own report of itself, captured by
+     * GameCore and recognised from pixels. It is offered precisely for the games and devices where
+     * every first-party route is closed (a native renderer has no `gfxinfo` frames, and Shizuku may
+     * be absent), so it carries [AccessLevel.NORMAL] — it needs no privilege — and it must never be
+     * added to an average, an A/B comparison or a trend line built from [DUMPSYS_SHIZUKU] readings.
+     * The two describe different measurement methods and are kept apart everywhere they are shown.
+     */
+    SCREEN_READ("screen-read", AccessLevel.NORMAL),
     ;
 
     /** True when the platform handed the figure over rather than it being parsed from text. */

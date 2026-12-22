@@ -73,7 +73,12 @@ data class PerformanceSnapshot(
         }
 
     /** Turns this into a row for the session table. Nulls where nothing was measured. */
-    fun toSample(sessionId: Long, elapsedMillis: Long): SessionSample = SessionSample(
+    fun toSample(
+        sessionId: Long,
+        elapsedMillis: Long,
+        screenReadFps: Float? = null,
+        screenReadPing: Int? = null,
+    ): SessionSample = SessionSample(
         sessionId = sessionId,
         elapsedMillis = elapsedMillis,
         cpuPercent = (cpu.overallPercent as? Observed.Value)?.value,
@@ -85,6 +90,10 @@ data class PerformanceSnapshot(
         refreshRate = (display.currentRefreshRate as? Observed.Value)?.value,
         frameRate = (frameRate as? Observed.Value)?.value?.averageFps,
         latencyMillis = (latency as? Observed.Value)?.value?.millis,
+        // Separate columns, not a fallback into either row above. The game's own HUD number and the
+        // platform's frame timing are two different measurements; a sample carries both or neither.
+        screenReadFps = screenReadFps,
+        screenReadPing = screenReadPing,
     )
 
     private companion object {

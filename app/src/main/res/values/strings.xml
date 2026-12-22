@@ -23,6 +23,8 @@
     <string name="channel_detection_description">Shown while GameCore is watching for a configured game to start.</string>
     <string name="channel_recording_name">Screen recording</string>
     <string name="channel_recording_description">Shown while the screen is being recorded. Android requires this notification and it cannot be hidden.</string>
+    <string name="channel_screen_read_name">On-screen counters</string>
+    <string name="channel_screen_read_description">Shown while GameCore reads the FPS and ping numbers a game draws. Android requires a notification for screen capture and it cannot be hidden.</string>
     <string name="channel_monitor_name">Background monitoring</string>
     <string name="channel_monitor_description">Shown while GameCore keeps sampling CPU, memory, battery and temperature with the app closed. Only appears if you switch background monitoring on.</string>
     <string name="channel_trigger_name">Quick trigger</string>
@@ -49,6 +51,8 @@
     <string name="notification_magnifier_text">The screen is being read to draw the pinned loupe</string>
     <string name="notification_replay_title">Instant Replay on</string>
     <string name="notification_replay_text">Keeping the last few seconds ready to save</string>
+    <string name="notification_screen_read_title">Reading the game\'s counters</string>
+    <string name="notification_screen_read_text">FPS and ping are being read from the numbers the game draws on screen</string>
     <string name="notification_trigger_title">Shake trigger armed</string>
     <string name="notification_trigger_text">Shake twice to open the GameCore panel</string>
     <string name="notification_backup_failed_title">Scheduled backup failed</string>
@@ -193,6 +197,11 @@
     <string name="capture_replay_failed">Instant Replay could not start on this device</string>
     <string name="capture_replay_saved">Replay saved</string>
     <string name="capture_replay_save_failed">Replay could not be saved</string>
+    <string name="capture_screen_read_failed">Could not learn the counters from that area</string>
+    <string name="overlay_screen_read_failed">Could not open the counter calibration</string>
+    <string name="overlay_screen_read_no_game">Start a game before calibrating its counters</string>
+    <string name="overlay_screen_read_consent_lost">Screen capture permission is needed to learn the counters</string>
+    <string name="overlay_screen_read_started">Reading the game\'s on-screen counters</string>
 
     <!--
       The display-override dead-man's switch.

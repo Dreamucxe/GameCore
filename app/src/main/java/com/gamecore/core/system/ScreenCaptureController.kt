@@ -25,6 +25,16 @@ import com.gamecore.core.model.RecordingQuality
 import com.gamecore.core.model.RecordingSpec
 import com.gamecore.core.model.RecordingState
 import com.gamecore.core.model.SavedCapture
+import com.gamecore.core.screenread.CalibrationResult
+import com.gamecore.core.screenread.CounterKind
+import com.gamecore.core.screenread.CounterSetup
+import com.gamecore.core.screenread.CounterVote
+import com.gamecore.core.screenread.GrayImage
+import com.gamecore.core.screenread.ScreenReadCalibration
+import com.gamecore.core.screenread.ScreenReadCalibrationState
+import com.gamecore.core.screenread.ScreenReadValues
+import com.gamecore.core.screenread.ScreenReadCounter
+import com.gamecore.core.screenread.ScreenReadGeometry
 import com.gamecore.core.system.capture.CropRect
 import com.gamecore.core.system.capture.ImageMediaStoreSaver
 import com.gamecore.core.system.replay.save.ReplayClipSaver
@@ -187,6 +197,48 @@ class ScreenCaptureController @Inject constructor(
     val replayWindowSeconds: StateFlow<Int> = replayWindowState.asStateFlow()
 
     /**
+     * The live screen-read values, or a reason there are none.
+     *
+     * [ScreenReadValues.fps] and [ScreenReadValues.ping] are the game's own HUD numbers. They are not
+     * `PerformanceSnapshot.frameRate` or `latency`: those are platform frame timing and GameCore's own
+     * network probe. Every surface that shows these labels them as screen-read and never averages them
+     * with the other two.
+     */
+    private val screenReadValuesState = MutableStateFlow(
+        ScreenReadValues(reason = "Screen reading is not running."),
+    )
+    val screenReadValues: StateFlow<ScreenReadValues> = screenReadValuesState.asStateFlow()
+
+    /** Whether the live sampler is up, so the service can keep its mediaProjection FGS alive. */
+    private val screenReadRunningState = MutableStateFlow(false)
+    val screenReadRunning: StateFlow<Boolean> = screenReadRunningState.asStateFlow()
+
+    /**
+     * Whether the projection is being held for a calibration surface that has not saved or cancelled yet.
+     *
+     * Separate from [screenReadRunning] because nothing is being read in this state: the user is drawing
+     * rectangles over a game, and the projection is only being kept alive so the two-second learn pass and
+     * the live sampler after it can reuse one consent. It is what stops the service settling in the gap
+     * between the consent dialog and the tap on Learn.
+     */
+    private val screenReadHeldState = MutableStateFlow(false)
+    val screenReadHeld: StateFlow<Boolean> = screenReadHeldState.asStateFlow()
+
+    /** True while a `MediaProjection` is held. The overlays watch this to open calibration after consent. */
+    private val projectionActiveState = MutableStateFlow(false)
+    val projectionActive: StateFlow<Boolean> = projectionActiveState.asStateFlow()
+
+    /**
+     * The calibration pass the service drives, published so the in-game overlay can show progress and
+     * the learned/refused result without holding a projection itself.
+     */
+    private val screenReadCalibrationState = MutableStateFlow<ScreenReadCalibrationState>(
+        ScreenReadCalibrationState.Idle,
+    )
+    val screenReadCalibration: StateFlow<ScreenReadCalibrationState> =
+        screenReadCalibrationState.asStateFlow()
+
+    /**
      * Per game-session Instant Replay tally, for the session summary (§3.6). Distinct from
      * [replayRunning], which is the instantaneous live/not-live state: these answer "did the buffer run
      * at any point during this game session" and "how many clips did the player keep from it", which is
@@ -249,6 +301,19 @@ class ScreenCaptureController @Inject constructor(
     private var replayDisplay: VirtualDisplay? = null
     private var replayThermal: ReplayThermalCollector? = null
 
+    // The screen-read sampler's own display, reader and thread. The reader sees nothing but the crop
+    // around the two calibrated numbers; no full frame is copied or retained here.
+    private var screenReadDisplay: VirtualDisplay? = null
+    private var screenReadReader: ImageReader? = null
+    private var screenReadThread: android.os.HandlerThread? = null
+    private var screenReadCounter: ScreenReadCounter? = null
+    private var screenReadVote: CounterVote? = null
+    private var screenReadCrop: com.gamecore.core.screenread.CounterRect? = null
+    private var screenReadFrameWidth = 0
+    private var screenReadFrameHeight = 0
+    private var screenReadLastFrameElapsed: Long = 0L
+    private var screenReadLastReadElapsed: Long = 0L
+
     /**
      * Stops everything if the user revokes the projection from the system UI.
      *
@@ -260,8 +325,11 @@ class ScreenCaptureController @Inject constructor(
         override fun onStop() {
             releaseRecorder(keepFile = true)
             stopFrameFeed()
+            stopScreenRead()
             stopReplayBuffer(discard = true)
             projection = null
+            screenReadHeldState.value = false
+            projectionActiveState.value = false
             recordingState.value = RecordingState.IDLE
         }
     }
@@ -300,6 +368,7 @@ class ScreenCaptureController @Inject constructor(
             val granted = manager.getMediaProjection(resultCode, data) ?: return false
             granted.registerCallback(projectionCallback, mainHandler())
             projection = granted
+            projectionActiveState.value = true
             true
         } catch (error: Throwable) {
             // Android 14+ throws here when no mediaProjection-typed foreground service is
@@ -314,6 +383,7 @@ class ScreenCaptureController @Inject constructor(
     fun releaseProjection() {
         releaseRecorder(keepFile = true)
         stopFrameFeed()
+        stopScreenRead()
         try {
             projection?.unregisterCallback(projectionCallback)
             projection?.stop()
@@ -321,6 +391,8 @@ class ScreenCaptureController @Inject constructor(
             // Already dead. Nothing to report: the caller is giving it up either way.
         }
         projection = null
+        screenReadHeldState.value = false
+        projectionActiveState.value = false
         recordingState.value = RecordingState.IDLE
     }
 
@@ -701,6 +773,353 @@ class ScreenCaptureController @Inject constructor(
                 else -> CaptureOutcome.Saved(
                     describe(file, CaptureKind.RECORDING, elapsed),
                 )
+            }
+        }
+    }
+
+    // --------------------------------------------------------------- screen read
+
+    /**
+     * Starts reading the calibrated FPS and ping from the game's own HUD.
+     *
+     * A persistent virtual display at the panel's native resolution, cropped to the two calibrated
+     * rectangles on every frame. False when there is no live projection, the calibration belongs to a
+     * different display geometry, or the device refuses the capture surface — each leaves
+     * [screenReadValues] carrying the reason, never a number.
+     *
+     * Native resolution is deliberate. HUD digits are around 7–20 px tall; the magnifier feed's 160 px
+     * mirror would erase them. Cropping straight from the plane also means no full-screen `Bitmap` is
+     * ever allocated for this feature.
+     */
+    fun startScreenRead(calibration: ScreenReadCalibration): Boolean {
+        val active = projection ?: run {
+            screenReadValuesState.value = ScreenReadValues(
+                reason = "Screen capture permission is needed to read the game's HUD.",
+            )
+            return false
+        }
+        stopScreenRead()
+        val metrics = display.mirrorMetrics()
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        if (!calibration.matches(width, height, metrics.densityDpi)) {
+            screenReadValuesState.value = ScreenReadValues(
+                reason = "The calibration was made on a different screen size. Calibrate again.",
+            )
+            return false
+        }
+        val crop = ScreenReadGeometry.cropFor(calibration.setup, width, height) ?: run {
+            screenReadValuesState.value = ScreenReadValues(
+                reason = "The calibrated rectangles are outside this screen. Calibrate again.",
+            )
+            return false
+        }
+        val translated = ScreenReadGeometry.translate(calibration.setup, crop) ?: run {
+            screenReadValuesState.value = ScreenReadValues(
+                reason = "The calibrated rectangles do not fit the capture crop. Calibrate again.",
+            )
+            return false
+        }
+        return try {
+            val thread = android.os.HandlerThread("GameCore-screen-read").apply { start() }
+            screenReadThread = thread
+            val handler = Handler(thread.looper)
+            val reader = ImageReader.newInstance(
+                width,
+                height,
+                PixelFormat.RGBA_8888,
+                SCREEN_READ_BUFFERS,
+            )
+            screenReadReader = reader
+            screenReadCounter = ScreenReadCounter(translated, calibration.bank)
+            screenReadVote = CounterVote(translated)
+            screenReadCrop = crop
+            screenReadFrameWidth = width
+            screenReadFrameHeight = height
+            screenReadLastFrameElapsed = 0L
+            screenReadLastReadElapsed = SystemClock.elapsedRealtime()
+            reader.setOnImageAvailableListener({ r -> onScreenReadImage(r, crop) }, handler)
+            screenReadDisplay = active.createVirtualDisplay(
+                "GameCore-screen-read",
+                width,
+                height,
+                metrics.densityDpi.coerceAtLeast(1),
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                handler,
+            ) ?: run {
+                stopScreenRead()
+                screenReadValuesState.value = ScreenReadValues(
+                    reason = "This device would not create a capture surface for screen reading.",
+                )
+                return false
+            }
+            screenReadRunningState.value = true
+            screenReadValuesState.value = ScreenReadValues(
+                reason = "Waiting for the calibrated area to settle.",
+            )
+            true
+        } catch (error: SecurityException) {
+            projection = null
+            stopScreenRead()
+            screenReadValuesState.value = ScreenReadValues(
+                reason = "Screen capture permission expired. Grant it again to keep reading.",
+            )
+            false
+        } catch (error: Throwable) {
+            stopScreenRead()
+            screenReadValuesState.value = ScreenReadValues(
+                reason = "Screen reading could not start on this device.",
+            )
+            false
+        }
+    }
+
+    /**
+     * Stops the live sampler and frees its display, reader and thread. Safe when nothing is running.
+     *
+     * Clears [screenReadValues] so the HUD never keeps drawing the last number as if it were live. The
+     * reason says the feature is off rather than that the game stopped drawing, which are different
+     * facts.
+     */
+    fun stopScreenRead() {
+        val wasRunning = screenReadRunningState.value
+        screenReadRunningState.value = false
+        try {
+            screenReadDisplay?.release()
+        } catch (error: Throwable) {
+            // Gone either way.
+        }
+        screenReadDisplay = null
+        try {
+            screenReadReader?.setOnImageAvailableListener(null, null)
+            screenReadReader?.close()
+        } catch (error: Throwable) {
+            // Same.
+        }
+        screenReadReader = null
+        try {
+            screenReadThread?.quitSafely()
+        } catch (error: Throwable) {
+            // Same.
+        }
+        screenReadThread = null
+        screenReadCounter = null
+        screenReadVote = null
+        screenReadCrop = null
+        screenReadFrameWidth = 0
+        screenReadFrameHeight = 0
+        screenReadLastFrameElapsed = 0L
+        if (wasRunning) {
+            screenReadValuesState.value = ScreenReadValues(reason = "Screen reading is off.")
+        }
+    }
+
+    /**
+     * Marks the projection as held for a calibration surface that has not resolved yet.
+     *
+     * Idempotent, and separate from [startScreenRead]: nothing is being read while the user places the
+     * rectangles, but the consent behind the surface must not be released in the gap between the dialog
+     * returning and the tap on Learn. Clearing it is [releaseScreenReadHold] or the projection going away.
+     */
+    fun holdScreenRead() {
+        screenReadHeldState.value = true
+    }
+
+    /** Lets the held calibration consent go. The capture service settles and stops on its own. */
+    fun releaseScreenReadHold() {
+        screenReadHeldState.value = false
+    }
+
+    /** Returns the overlay to editing after a refused or failed pass. */
+    fun resetScreenReadCalibration() {
+        screenReadCalibrationState.value = ScreenReadCalibrationState.Idle
+    }
+
+    /** Publishes a calibration failure the overlay can show when the request itself was malformed. */
+    fun failScreenReadCalibration(reason: String) {
+        screenReadCalibrationState.value = ScreenReadCalibrationState.Failed(reason)
+    }
+
+    /**
+     * Collects [framesNeeded] crops and learns the game's glyphs, for the calibration overlay.
+     *
+     * A separate display from the live sampler because the setup is not yet valid — the user has just
+     * drawn the rectangles and confirmed the values. The same crop arithmetic is used, so what is
+     * learned here is what the live sampler will see. Nothing is persisted: the caller decides whether
+     * to save a [CalibrationResult.Learned] bank.
+     *
+     * Returns null when the device could not provide frames at all; the state flow says why. A
+     * [CalibrationResult.Refused] is a real result, not a failure, and is returned so the overlay can
+     * show the reason and offer another try.
+     */
+    suspend fun collectScreenReadCalibration(
+        setup: CounterSetup,
+        framesNeeded: Int = CALIBRATION_FRAMES,
+    ): CalibrationResult? = withContext(io) {
+        val active = projection ?: run {
+            screenReadCalibrationState.value = ScreenReadCalibrationState.Failed(
+                "Screen capture permission is needed to learn this game's numbers.",
+            )
+            return@withContext null
+        }
+        stopScreenRead()
+        val metrics = display.mirrorMetrics()
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        val crop = ScreenReadGeometry.cropFor(setup, width, height) ?: run {
+            screenReadCalibrationState.value = ScreenReadCalibrationState.Failed(
+                "One of the rectangles is outside the screen.",
+            )
+            return@withContext null
+        }
+        val translated = ScreenReadGeometry.translate(setup, crop) ?: run {
+            screenReadCalibrationState.value = ScreenReadCalibrationState.Failed(
+                "The rectangles do not fit the capture crop.",
+            )
+            return@withContext null
+        }
+
+        // The calibration surface is `FLAG_SECURE` and was hidden just before this request. Removal is
+        // asynchronous, and a secure window is composited as black into a `MediaProjection` mirror while it
+        // is still up — capturing through that would teach the bank from a black frame. A few frames of
+        // settle is enough for the window manager to be done with it.
+        delay(SCREEN_READ_CALIBRATION_SETTLE_MILLIS)
+
+        var reader: ImageReader? = null
+        var display: VirtualDisplay? = null
+        var thread: android.os.HandlerThread? = null
+        try {
+            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, SCREEN_READ_BUFFERS)
+            thread = android.os.HandlerThread("GameCore-screen-read-calibration").apply { start() }
+            display = active.createVirtualDisplay(
+                "GameCore-screen-read-calibration",
+                width,
+                height,
+                metrics.densityDpi.coerceAtLeast(1),
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                Handler(thread.looper),
+            ) ?: run {
+                screenReadCalibrationState.value = ScreenReadCalibrationState.Failed(
+                    "This device would not create a capture surface for calibration.",
+                )
+                return@withContext null
+            }
+            val frames = ArrayList<GrayImage>(framesNeeded)
+            val deadline = SystemClock.elapsedRealtime() + CALIBRATION_TIMEOUT_MILLIS
+            screenReadCalibrationState.value = ScreenReadCalibrationState.Collecting(0, framesNeeded)
+            while (frames.size < framesNeeded && SystemClock.elapsedRealtime() < deadline) {
+                val image = awaitImage(reader)
+                if (image == null) {
+                    // Keep polling until the deadline: a slow first composite is common, and one
+                    // missing frame is not a reason to throw away the frames already collected.
+                    delay(FRAME_POLL_MILLIS)
+                    continue
+                }
+                try {
+                    val buffer = image.planes[0]
+                    val gray = ScreenReadGeometry.lumaCrop(
+                        buffer = buffer.buffer,
+                        rowStride = buffer.rowStride,
+                        pixelStride = buffer.pixelStride,
+                        crop = crop,
+                    )
+                    if (gray != null) frames += gray
+                } finally {
+                    image.close()
+                }
+                screenReadCalibrationState.value =
+                    ScreenReadCalibrationState.Collecting(frames.size, framesNeeded)
+                delay(CALIBRATION_FRAME_INTERVAL_MILLIS)
+            }
+            val result = ScreenReadCounter.calibrate(frames, translated)
+            screenReadCalibrationState.value = when (result) {
+                is CalibrationResult.Learned ->
+                    ScreenReadCalibrationState.Learned(result, frames.size)
+                is CalibrationResult.Refused ->
+                    ScreenReadCalibrationState.Refused(result, frames.size)
+            }
+            result
+        } catch (error: Throwable) {
+            screenReadCalibrationState.value = ScreenReadCalibrationState.Failed(
+                "Calibration could not capture the screen on this device.",
+            )
+            null
+        } finally {
+            try {
+                display?.release()
+            } catch (error: Throwable) {
+                // Gone either way.
+            }
+            try {
+                reader?.close()
+            } catch (error: Throwable) {
+                // Same.
+            }
+            try {
+                thread?.quitSafely()
+            } catch (error: Throwable) {
+                // Same.
+            }
+        }
+    }
+
+    /** One delivered frame, converted and voted on the sampler's own thread. */
+    private fun onScreenReadImage(reader: ImageReader, crop: com.gamecore.core.screenread.CounterRect) {
+        val image = try {
+            reader.acquireLatestImage()
+        } catch (error: Throwable) {
+            null
+        } ?: return
+        try {
+            // The rectangles are pixel coordinates on the display the calibration was made for. A
+            // rotation or a resize changes the frame size, and cropping the old coordinates out of a new
+            // frame would read whatever now occupies those pixels. The overlay closes the calibration on
+            // the same change; this is the guard that keeps a frame from being read in the meantime.
+            if (image.width != screenReadFrameWidth || image.height != screenReadFrameHeight) {
+                screenReadValuesState.value = ScreenReadValues(
+                    reason = "The screen size changed. Calibrate the counters again.",
+                )
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (now - screenReadLastFrameElapsed < SCREEN_READ_FRAME_INTERVAL_MILLIS) return
+            screenReadLastFrameElapsed = now
+            val plane = image.planes[0]
+            val gray = ScreenReadGeometry.lumaCrop(
+                buffer = plane.buffer,
+                rowStride = plane.rowStride,
+                pixelStride = plane.pixelStride,
+                crop = crop,
+            ) ?: return
+            val counter = screenReadCounter ?: return
+            val vote = screenReadVote ?: return
+            vote.offer(counter.read(gray))
+            val published = vote.publish()
+            if (published.isNotEmpty()) {
+                screenReadLastReadElapsed = now
+                screenReadValuesState.value = ScreenReadValues(
+                    fps = published[CounterKind.FPS]?.toIntOrNull(),
+                    ping = published[CounterKind.PING]?.toIntOrNull(),
+                )
+            } else if (now - screenReadLastReadElapsed > SCREEN_READ_STALE_MILLIS) {
+                // The vote refuses to publish when the digits disagree. Keeping the previous figure
+                // would make a misread look stable, so after a few seconds the HUD says it cannot read
+                // the area rather than showing a number it no longer believes.
+                screenReadValuesState.value = ScreenReadValues(
+                    reason = "No agreed reading from the calibrated area.",
+                )
+            }
+        } catch (error: Throwable) {
+            // One dropped frame must not take the sampler down.
+        } finally {
+            try {
+                image.close()
+            } catch (error: Throwable) {
+                // Already closed.
             }
         }
     }
@@ -1143,5 +1562,40 @@ class ScreenCaptureController @Inject constructor(
          * the phone. On-device thermals are the part of §13 a JVM cannot check, so this errs conservative.
          */
         const val FEED_MIN_INTERVAL_MILLIS = 66L
+
+        /** Two buffers for the sampling reader: one being read while the next is composited. */
+        const val SCREEN_READ_BUFFERS = 2
+
+        /**
+         * About eight reads a second. The vote needs twenty samples, so a changing counter is agreed on
+         * in a couple of seconds; faster would only repeat the same drawn number.
+         */
+        const val SCREEN_READ_FRAME_INTERVAL_MILLIS = 125L
+
+        /**
+         * How long a figure may stay unconfirmed before the HUD drops it. Long enough to ride out a
+         * minimap or a kill feed crossing the counter, short enough that a wrong number is not left up.
+         */
+        const val SCREEN_READ_STALE_MILLIS = 1_500L
+
+        /**
+         * Calibration frames to collect. Twenty is the measured sweet spot: enough for the two-fold
+         * self-check on both halves, few enough to finish in about two seconds.
+         */
+        const val CALIBRATION_FRAMES = 20
+
+        /** Gap between calibration captures, matching the prototype's 10 Hz sampling. */
+        const val CALIBRATION_FRAME_INTERVAL_MILLIS = 100L
+
+        /** A calibration pass that cannot finish in this long fails rather than leaving the overlay stuck. */
+        const val CALIBRATION_TIMEOUT_MILLIS = 12_000L
+
+        /**
+         * How long the calibration pass waits for its own secure surface to leave the compositor.
+         *
+         * `removeView` is asynchronous, and a `FLAG_SECURE` window is rendered black into a projection
+         * mirror while it is still up. Capturing immediately would learn glyphs from that black frame.
+         */
+        const val SCREEN_READ_CALIBRATION_SETTLE_MILLIS = 250L
     }
 }

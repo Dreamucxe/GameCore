@@ -35,7 +35,7 @@ object SampleExport {
      * shift every field after battery percentage. The envelope says which layout it carries rather
      * than leaving the reader to discover it.
      */
-    const val VERSION = 2
+    const val VERSION = 3
 
     /** The columns, in the order a spreadsheet reads them left to right. */
     val CSV_HEADER = listOf(
@@ -50,6 +50,8 @@ object SampleExport {
         "refresh_rate_hz",
         "frame_rate_fps",
         "latency_ms",
+        "screen_read_fps",
+        "screen_read_ping",
     )
 
     /** One header line then one line per sample, in the order they were recorded. */
@@ -77,6 +79,8 @@ object SampleExport {
         oneDecimal(sample.refreshRate),
         oneDecimal(sample.frameRate),
         sample.latencyMillis?.toString().orEmpty(),
+        oneDecimal(sample.screenReadFps),
+        sample.screenReadPing?.toString().orEmpty(),
     )
 
     /**
@@ -115,6 +119,10 @@ object SampleExport {
         sample.refreshRate?.let { put("refresh_rate_hz", round1(it)) }
         sample.frameRate?.let { put("frame_rate_fps", round1(it)) }
         sample.latencyMillis?.let { put("latency_ms", it) }
+        // Separate keys, never a fallback into the two above: a game's own HUD number is a different
+        // measurement from platform frame timing and from GameCore's network probe.
+        sample.screenReadFps?.let { put("screen_read_fps", round1(it)) }
+        sample.screenReadPing?.let { put("screen_read_ping", it) }
     }
 
     /** An empty cell for an absent reading, never a zero — a blank cell is not a measurement. */

@@ -428,6 +428,8 @@ class SessionReportViewModel @Inject constructor(
         ),
         refreshRateRow(session),
         frameRateRow(session),
+        screenReadFpsRow(session),
+        screenReadPingRow(session),
         fpsPerWattRow(session, samples),
         latencyRow(session),
         connectionRow(session),
@@ -572,6 +574,36 @@ class SessionReportViewModel @Inject constructor(
             "From the platform's own frame-timing report for this session."
         },
         tone = if (session.averageFrameRate == null) Tone.Muted else Tone.Neutral,
+    )
+
+    /**
+     * The FPS the game drew in its own HUD, kept apart from [frameRateRow] on purpose.
+     *
+     * This is not the platform's frame timing and the two are never averaged. The value is absent whenever
+     * the game had no calibration, or the reader could not agree on the digits, and the detail says which
+     * of those it is as far as a stored session can tell.
+     */
+    private fun screenReadFpsRow(session: GameSession): Readout = readoutOf(
+        label = "Game FPS (on-screen)",
+        value = session.averageScreenReadFps?.let { Formatters.hertz(it) } ?: "Not available",
+        detail = if (session.averageScreenReadFps == null) {
+            "No on-screen FPS counter was calibrated and read during this session."
+        } else {
+            "Read from the numbers the game drew. Not the platform frame rate, and never averaged with it."
+        },
+        tone = if (session.averageScreenReadFps == null) Tone.Muted else Tone.Neutral,
+    )
+
+    /** The game's own ping, separate from the network probe's latency for the same reason. */
+    private fun screenReadPingRow(session: GameSession): Readout = readoutOf(
+        label = "Game ping (on-screen)",
+        value = session.averageScreenReadPing?.let { "$it ms" } ?: "Not available",
+        detail = if (session.averageScreenReadPing == null) {
+            "No on-screen ping counter was calibrated and read during this session."
+        } else {
+            "Read from the numbers the game drew, not from GameCore's own network probe."
+        },
+        tone = if (session.averageScreenReadPing == null) Tone.Muted else Tone.Neutral,
     )
 
     /**
@@ -742,6 +774,8 @@ class SessionReportViewModel @Inject constructor(
         val battery = samples.mapNotNull { it.batteryPercent?.toFloat() }
         val frames = samples.mapNotNull { it.frameRate }
         val latency = samples.mapNotNull { it.latencyMillis?.toFloat() }
+        val screenFps = samples.mapNotNull { it.screenReadFps }
+        val screenPing = samples.mapNotNull { it.screenReadPing?.toFloat() }
         return listOf(
             SessionGraph(
                 title = "Processor and memory",
@@ -777,6 +811,25 @@ class SessionReportViewModel @Inject constructor(
                 unit = "fps",
                 seriesLabel = "Frames",
                 emptyMessage = "This device does not expose reliable frame timing, so none was recorded.",
+            ),
+            SessionGraph(
+                title = "Game FPS (on-screen)",
+                points = screenFps,
+                range = if (screenFps.isEmpty()) 0f..60f else autoRange(screenFps),
+                unit = "fps",
+                seriesLabel = "Game FPS",
+                emptyMessage = "No calibrated on-screen FPS counter was read during this session.",
+                note = "The game's own counter. This is not platform frame timing and is not combined " +
+                    "with it anywhere on this screen.",
+            ),
+            SessionGraph(
+                title = "Game ping (on-screen)",
+                points = screenPing,
+                range = if (screenPing.isEmpty()) 0f..200f else autoRange(screenPing),
+                unit = "ms",
+                seriesLabel = "Game ping",
+                emptyMessage = "No calibrated on-screen ping counter was read during this session.",
+                note = "The game's own counter, not GameCore's network probe.",
             ),
             SessionGraph(
                 title = "Network latency",

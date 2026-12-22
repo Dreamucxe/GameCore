@@ -1073,6 +1073,52 @@ internal object GameCoreMigrations {
         }
     }
 
+    /**
+     * The screen-read calibration table and the session columns that keep its readings apart.
+     *
+     * Three additive statements on existing tables plus one new table. A session recorded before this
+     * version has NULL in both screen-read sample columns and both aggregates, which is the truth: no
+     * value was read off a game's HUD during it. The calibration table stores shapes and coordinates, not
+     * frames; deleting a game's rows is the only cleanup it needs.
+     *
+     * The unique index is what makes "one calibration per game and geometry" a database invariant rather
+     * than a rule the repository has to remember, matching the Actions tables' discipline.
+     */
+    val MIGRATION_26_27 = object : Migration(26, 27) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `screen_read_calibrations` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`package_name` TEXT NOT NULL, " +
+                    "`display_width` INTEGER NOT NULL, " +
+                    "`display_height` INTEGER NOT NULL, " +
+                    "`density_dpi` INTEGER NOT NULL, " +
+                    "`fps_left` INTEGER NOT NULL, " +
+                    "`fps_top` INTEGER NOT NULL, " +
+                    "`fps_right` INTEGER NOT NULL, " +
+                    "`fps_bottom` INTEGER NOT NULL, " +
+                    "`ping_left` INTEGER NOT NULL, " +
+                    "`ping_top` INTEGER NOT NULL, " +
+                    "`ping_right` INTEGER NOT NULL, " +
+                    "`ping_bottom` INTEGER NOT NULL, " +
+                    "`fps_value` INTEGER NOT NULL, " +
+                    "`ping_value` INTEGER NOT NULL, " +
+                    "`bank` BLOB, " +
+                    "`updated_at` INTEGER NOT NULL)",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                    "`index_screen_read_calibrations_package_name_display_width_display_height_density_dpi` " +
+                    "ON `screen_read_calibrations` " +
+                    "(`package_name`, `display_width`, `display_height`, `density_dpi`)",
+            )
+            db.execSQL("ALTER TABLE `session_samples` ADD COLUMN `screen_read_fps` REAL")
+            db.execSQL("ALTER TABLE `session_samples` ADD COLUMN `screen_read_ping` INTEGER")
+            db.execSQL("ALTER TABLE `sessions` ADD COLUMN `avg_screen_read_fps` REAL")
+            db.execSQL("ALTER TABLE `sessions` ADD COLUMN `avg_screen_read_ping` INTEGER")
+        }
+    }
+
     /** Every migration, in order, for [androidx.room.RoomDatabase.Builder.addMigrations]. */
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
@@ -1100,5 +1146,6 @@ internal object GameCoreMigrations {
         MIGRATION_23_24,
         MIGRATION_24_25,
         MIGRATION_25_26,
+        MIGRATION_26_27,
     )
 }

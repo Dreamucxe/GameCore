@@ -12,8 +12,11 @@ import com.gamecore.R
 import com.gamecore.core.common.NotificationChannels
 import com.gamecore.core.model.CaptureOutcome
 import com.gamecore.core.model.RecordingQuality
+import com.gamecore.core.screenread.CounterRect
+import com.gamecore.core.screenread.CounterSetup
 import com.gamecore.core.system.ScreenCaptureController
 import com.gamecore.core.system.replay.save.ReplaySaveResult
+import com.gamecore.data.repository.ScreenReadRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -43,6 +46,8 @@ import javax.inject.Inject
 class ScreenRecordingService : GameCoreService() {
 
     @Inject lateinit var capture: ScreenCaptureController
+
+    @Inject lateinit var screenReads: ScreenReadRepository
 
     override val notificationId: Int = NotificationChannels.ID_RECORDING
 
@@ -82,6 +87,13 @@ class ScreenRecordingService : GameCoreService() {
         if (capture.replayRunning.value || pending == CapturePurpose.START_REPLAY_BUFFER) {
             return ServiceNotifications.replay(this, replayStopPendingIntent())
         }
+        if (capture.screenReadRunning.value || capture.screenReadHeld.value ||
+            pending == CapturePurpose.PREPARE_SCREEN_READ ||
+            pending == CapturePurpose.CALIBRATE_SCREEN_READ ||
+            pending == CapturePurpose.START_SCREEN_READ
+        ) {
+            return ServiceNotifications.screenRead(this, screenReadStopPendingIntent())
+        }
         return ServiceNotifications.recording(this, 0L, stopPendingIntent())
     }
 
@@ -104,11 +116,21 @@ class ScreenRecordingService : GameCoreService() {
         if (!goForeground()) return
         val consent = intent.consentResult()
         val replay = intent.replayArgs()
+        val screenRead = intent.screenReadSetup()
+        val screenReadPackage = intent.screenReadPackage()
         job?.cancel()
-        job = lifecycleScope.launch { perform(purpose, consent, replay) }
+        job = lifecycleScope.launch {
+            perform(purpose, consent, replay, screenRead, screenReadPackage)
+        }
     }
 
-    private suspend fun perform(purpose: CapturePurpose, consent: Pair<Int, Intent>?, replay: ReplayArgs) {
+    private suspend fun perform(
+        purpose: CapturePurpose,
+        consent: Pair<Int, Intent>?,
+        replay: ReplayArgs,
+        screenRead: CounterSetup?,
+        screenReadPackage: String?,
+    ) {
         if (consent != null && !capture.acceptConsent(consent.first, consent.second)) {
             toast(getString(R.string.capture_consent_failed))
             stopSelf()
@@ -144,6 +166,35 @@ class ScreenRecordingService : GameCoreService() {
                 val outcome = capture.captureFrameToMemory()
                 if (outcome !is CaptureOutcome.Extracted) report(outcome)
             }
+            // Holds the consent so the calibration layer can open over the game. Nothing is captured
+            // here; settle() keeps the service up because screenReadHeld is true.
+            CapturePurpose.PREPARE_SCREEN_READ -> capture.holdScreenRead()
+            // The two rectangles were drawn and the values confirmed, so the service can collect. A
+            // malformed setup is refused before a display is created; the overlay shows the reason and
+            // offers another try rather than reading rectangles that were never fully sent.
+            CapturePurpose.CALIBRATE_SCREEN_READ -> {
+                capture.holdScreenRead()
+                if (screenRead == null) {
+                    capture.failScreenReadCalibration("The calibration did not arrive complete.")
+                    toast(getString(R.string.capture_screen_read_failed))
+                } else {
+                    capture.collectScreenReadCalibration(screenRead)
+                }
+            }
+            // The projection is live and this service is foreground, so this is the one context in
+            // which a mirror display may be created. A game with no saved calibration on this screen
+            // is the ordinary state before its first Counters tap: nothing to report, and settle()
+            // lets the service stop.
+            CapturePurpose.START_SCREEN_READ -> {
+                val calibration = screenReadPackage?.let { screenReads.calibrationFor(it) }
+                if (calibration != null) capture.startScreenRead(calibration)
+            }
+            // The live sampler and the held consent both go. The service settles and stops unless a
+            // recording, feed or replay buffer is also up.
+            CapturePurpose.STOP_SCREEN_READ -> {
+                capture.stopScreenRead()
+                capture.releaseScreenReadHold()
+            }
         }
         settle()
     }
@@ -161,7 +212,9 @@ class ScreenRecordingService : GameCoreService() {
     private fun settle() {
         if (capture.recording.value.isRecording ||
             capture.magnifierRunning.value ||
-            capture.replayRunning.value
+            capture.replayRunning.value ||
+            capture.screenReadRunning.value ||
+            capture.screenReadHeld.value
         ) {
             refresh()
         } else {
@@ -189,6 +242,11 @@ class ScreenRecordingService : GameCoreService() {
         // buffered rather than throwing it away, so a save the user has already asked for is not lost to the
         // teardown. Idempotent and lock-free, so it costs nothing when no buffer was up.
         capture.stopReplayBuffer(discard = false)
+        // The sampler's virtual display is under the same rule as the feed's and the buffer's: it
+        // cannot outlive this service. The held calibration flag goes with it, so nothing in the
+        // controller believes a projection is still available once it is gone.
+        capture.stopScreenRead()
+        capture.releaseScreenReadHold()
         if (capture.recording.value.isRecording) {
             runBlocking { capture.stopRecording() }
         }
@@ -228,6 +286,58 @@ class ScreenRecordingService : GameCoreService() {
         val discard: Boolean,
         val displayName: String,
     )
+
+    /**
+     * The game a [CapturePurpose.START_SCREEN_READ] intent names.
+     *
+     * Only a database key, so the validation is length rather than resolution: a package this device
+     * does not have simply has no saved calibration, which is the same answer as an unknown one. The
+     * value never becomes a path or a component name.
+     */
+    private fun Intent.screenReadPackage(): String? {
+        if (CapturePurpose.from(getStringExtra(EXTRA_PURPOSE)) != CapturePurpose.START_SCREEN_READ) {
+            return null
+        }
+        return getStringExtra(EXTRA_SCREEN_READ_PACKAGE)?.takeIf { it.isNotBlank() && it.length <= 255 }
+    }
+
+    /**
+     * The two rectangles and confirmed values a [CapturePurpose.CALIBRATE_SCREEN_READ] intent carries.
+     *
+     * Every field is checked again here: an Intent extra is untrusted input even between one app's own
+     * components, and a rectangle too small to hold a glyph would only fail after a display was created.
+     */
+    private fun Intent.screenReadSetup(): CounterSetup? {
+        if (CapturePurpose.from(getStringExtra(EXTRA_PURPOSE)) != CapturePurpose.CALIBRATE_SCREEN_READ) {
+            return null
+        }
+        return try {
+            CounterSetup(
+                fps = getIntExtra(EXTRA_SCREEN_READ_FPS, -1),
+                ping = getIntExtra(EXTRA_SCREEN_READ_PING, -1),
+                fpsRect = CounterRect(
+                    left = getIntExtra(EXTRA_SCREEN_READ_FPS_LEFT, -1),
+                    top = getIntExtra(EXTRA_SCREEN_READ_FPS_TOP, -1),
+                    right = getIntExtra(EXTRA_SCREEN_READ_FPS_RIGHT, -1),
+                    bottom = getIntExtra(EXTRA_SCREEN_READ_FPS_BOTTOM, -1),
+                ),
+                pingRect = CounterRect(
+                    left = getIntExtra(EXTRA_SCREEN_READ_PING_LEFT, -1),
+                    top = getIntExtra(EXTRA_SCREEN_READ_PING_TOP, -1),
+                    right = getIntExtra(EXTRA_SCREEN_READ_PING_RIGHT, -1),
+                    bottom = getIntExtra(EXTRA_SCREEN_READ_PING_BOTTOM, -1),
+                ),
+            ).takeIf { setup ->
+                setup.fps in 1..9999 && setup.ping in 1..9999 &&
+                    setup.fpsRect.width >= MIN_SCREEN_READ_RECT_PX &&
+                    setup.fpsRect.height >= MIN_SCREEN_READ_RECT_PX &&
+                    setup.pingRect.width >= MIN_SCREEN_READ_RECT_PX &&
+                    setup.pingRect.height >= MIN_SCREEN_READ_RECT_PX
+            }
+        } catch (invalid: IllegalArgumentException) {
+            null
+        }
+    }
 
     /** Reads [ReplayArgs] off an intent, defaulting every field the intent does not carry. */
     private fun Intent.replayArgs(): ReplayArgs = ReplayArgs(
@@ -312,6 +422,14 @@ class ScreenRecordingService : GameCoreService() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** The screen-read notification's Stop button: ends the sampler and releases the held consent. */
+    private fun screenReadStopPendingIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        REQUEST_STOP_SCREEN_READ,
+        intentFor(this, CapturePurpose.STOP_SCREEN_READ),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     companion object {
         private const val ACTION_CAPTURE = "com.gamecore.action.CAPTURE"
 
@@ -326,6 +444,21 @@ class ScreenRecordingService : GameCoreService() {
         private const val REQUEST_STOP_FEED = 902
 
         private const val REQUEST_STOP_REPLAY = 903
+
+        private const val REQUEST_STOP_SCREEN_READ = 904
+
+        private const val EXTRA_SCREEN_READ_PACKAGE = "com.gamecore.extra.SCREEN_READ_PACKAGE"
+
+        private const val EXTRA_SCREEN_READ_FPS = "com.gamecore.extra.SCREEN_READ_FPS"
+        private const val EXTRA_SCREEN_READ_PING = "com.gamecore.extra.SCREEN_READ_PING"
+        private const val EXTRA_SCREEN_READ_FPS_LEFT = "com.gamecore.extra.SCREEN_READ_FPS_LEFT"
+        private const val EXTRA_SCREEN_READ_FPS_TOP = "com.gamecore.extra.SCREEN_READ_FPS_TOP"
+        private const val EXTRA_SCREEN_READ_FPS_RIGHT = "com.gamecore.extra.SCREEN_READ_FPS_RIGHT"
+        private const val EXTRA_SCREEN_READ_FPS_BOTTOM = "com.gamecore.extra.SCREEN_READ_FPS_BOTTOM"
+        private const val EXTRA_SCREEN_READ_PING_LEFT = "com.gamecore.extra.SCREEN_READ_PING_LEFT"
+        private const val EXTRA_SCREEN_READ_PING_TOP = "com.gamecore.extra.SCREEN_READ_PING_TOP"
+        private const val EXTRA_SCREEN_READ_PING_RIGHT = "com.gamecore.extra.SCREEN_READ_PING_RIGHT"
+        private const val EXTRA_SCREEN_READ_PING_BOTTOM = "com.gamecore.extra.SCREEN_READ_PING_BOTTOM"
 
         private const val EXTRA_REPLAY_WINDOW = "com.gamecore.extra.REPLAY_WINDOW"
 
@@ -343,6 +476,9 @@ class ScreenRecordingService : GameCoreService() {
          * no replay extras. 30s matches `ProfileModels.instantReplayBufferSeconds`.
          */
         private const val DEFAULT_REPLAY_WINDOW_SECONDS = 30
+
+        /** A rectangle smaller than this cannot hold a glyph; refusing it is cheaper than a failed pass. */
+        private const val MIN_SCREEN_READ_RECT_PX = 8
 
         /** A capture that can use a projection this process already holds. */
         fun intentFor(context: Context, purpose: CapturePurpose): Intent =
@@ -400,5 +536,36 @@ class ScreenRecordingService : GameCoreService() {
         fun replaySaveIntentFor(context: Context, displayName: String): Intent =
             intentFor(context, CapturePurpose.SAVE_REPLAY_CLIP)
                 .putExtra(EXTRA_REPLAY_NAME, displayName)
+
+        /**
+         * Start the saved calibration for one game.
+         *
+         * The package is a lookup key only; the calibration itself is read from the database by the
+         * service, so rectangles and a glyph bank never travel through an Intent.
+         */
+        fun screenReadStartIntentFor(context: Context, packageName: String): Intent =
+            intentFor(context, CapturePurpose.START_SCREEN_READ)
+                .putExtra(EXTRA_SCREEN_READ_PACKAGE, packageName)
+
+        /**
+         * Learn a game's numbers from this setup.
+         *
+         * Every rectangle coordinate and both confirmed values ride as integer extras. They are
+         * re-validated by [Intent.screenReadSetup] on arrival because an Intent extra is untrusted input
+         * even inside one app's components; a missing or malformed field yields null, which the service
+         * refuses rather than passing to a capture display.
+         */
+        fun screenReadCalibrationIntentFor(context: Context, setup: CounterSetup): Intent =
+            intentFor(context, CapturePurpose.CALIBRATE_SCREEN_READ)
+                .putExtra(EXTRA_SCREEN_READ_FPS, setup.fps)
+                .putExtra(EXTRA_SCREEN_READ_PING, setup.ping)
+                .putExtra(EXTRA_SCREEN_READ_FPS_LEFT, setup.fpsRect.left)
+                .putExtra(EXTRA_SCREEN_READ_FPS_TOP, setup.fpsRect.top)
+                .putExtra(EXTRA_SCREEN_READ_FPS_RIGHT, setup.fpsRect.right)
+                .putExtra(EXTRA_SCREEN_READ_FPS_BOTTOM, setup.fpsRect.bottom)
+                .putExtra(EXTRA_SCREEN_READ_PING_LEFT, setup.pingRect.left)
+                .putExtra(EXTRA_SCREEN_READ_PING_TOP, setup.pingRect.top)
+                .putExtra(EXTRA_SCREEN_READ_PING_RIGHT, setup.pingRect.right)
+                .putExtra(EXTRA_SCREEN_READ_PING_BOTTOM, setup.pingRect.bottom)
     }
 }

@@ -1,5 +1,6 @@
 package com.gamecore.domain.monitoring
 
+import com.gamecore.core.common.DataSource
 import com.gamecore.core.model.HudStat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,6 +32,15 @@ class PillFormatTest {
     fun `a unitless stat is just its value`() {
         assertEquals("14:03", PillFormat.token(available(HudStat.CLOCK, "14:03")))
         assertEquals("Warm", PillFormat.token(available(HudStat.THERMAL_STATUS, "Warm")))
+    }
+
+    @Test
+    fun `a screen-read figure carries its provenance on the compact line`() {
+        // The compact line drops labels, so "60 fps" alone would read as the platform frame rate.
+        val screenRead = StatReading(HudStat.SCREEN_READ_FPS, "60", source = DataSource.SCREEN_READ)
+        assertEquals("60 fps HUD", PillFormat.token(screenRead))
+        // The platform frame rate keeps its plain token; the tag is only for the game's own number.
+        assertEquals("60 fps", PillFormat.token(available(HudStat.FRAME_RATE, "60")))
     }
 
     @Test

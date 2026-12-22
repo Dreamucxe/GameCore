@@ -163,6 +163,19 @@ enum class OverlayAction(val label: String) {
      */
     PANEL_LAYOUT("Layout"),
 
+    /**
+     * Opens the in-game calibration surface for the game's own FPS and ping counters.
+     *
+     * A one-shot, not a toggle: there is no on/off state to carry, only a surface that goes up, learns or
+     * is cancelled, and comes down. It is here rather than only in the app because the rectangles have to
+     * be drawn over the counters the game is actually showing — doing it from a screenshot remembered at
+     * home is how a box ends up on the wrong part of the HUD.
+     *
+     * Not macroable: it may raise the system `MediaProjection` consent sheet on first use, and a consent
+     * prompt cannot honestly interrupt a silent one-tap replay.
+     */
+    SCREEN_READ("Counters"),
+
     /** Ends the tracked session and restores whatever the profile changed. */
     STOP_SESSION("End session"),
 
@@ -234,7 +247,7 @@ enum class OverlayAction(val label: String) {
                 MacroBehavior.FORCE_ON
             SCREENSHOT -> MacroBehavior.FIRE_ONCE
             COLOR, ASPECT, REFRESH_RATE, PANEL_LAYOUT, STOP_SESSION, OPEN_APP, MAGNIFIER, REPLAY,
-            SCOUT, HUNT, WHEEL -> null
+            SCOUT, HUNT, WHEEL, SCREEN_READ -> null
         }
 
     /** True for the actions a macro may replay; see [macroBehavior] for why the rest are excluded. */
